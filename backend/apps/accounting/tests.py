@@ -21,7 +21,7 @@ class AccountingApiTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.user)
         self.group = AccountGroup.objects.create(tenant=self.tenant, code="1000", name="Assets", account_type="asset")
-        self.cash = Account.objects.create(tenant=self.tenant, group=self.group, code="1001", name="Cash", account_type="asset")
+        self.cash = Account.objects.create(tenant=self.tenant, group=self.group, code="1001", name="Cash", account_type="asset", is_cash_account=True)
         self.capital_group = AccountGroup.objects.create(tenant=self.tenant, code="3000", name="Equity", account_type="equity")
         self.capital = Account.objects.create(tenant=self.tenant, group=self.capital_group, code="3001", name="Capital", account_type="equity")
         self.year = FiscalYear.objects.create(tenant=self.tenant, name="FY 2026", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31))
@@ -94,3 +94,67 @@ class AccountingApiTests(TestCase):
         JournalLine.objects.create(entry=entry, account=self.capital, credit=Decimal("10.00"))
         response = self.client.patch(f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{entry.id}/", {"narration": "Changed"}, format="json")
         self.assertEqual(response.status_code, 400)
+
+
+    def test_financial_statements_use_posted_journals(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4000", name="Revenue", account_type="income")
+        income = Account.objects.create(
+            tenant=self.tenant, group=income_group, code="4001", name="Sales Revenue",
+            account_type="income", cash_flow_category="operating",
+        )
+        expense_group = AccountGroup.objects.create(tenant=self.tenant, code="5000", name="Expenses", account_type="expense")
+        expense = Account.objects.create(
+            tenant=self.tenant, group=expense_group, code="5001", name="Office Expense",
+            account_type="expense", cash_flow_category="operating",
+        )
+        sale = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="JV-SALE", entry_date=date(2026, 12, 5),
+            narration="Cash sale", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=sale, account=self.cash, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=sale, account=income, credit=Decimal("100.00"))
+        expense_entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="JV-EXP", entry_date=date(2026, 12, 8),
+            narration="Cash expense", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=expense_entry, account=expense, debit=Decimal("30.00"))
+        JournalLine.objects.create(entry=expense_entry, account=self.cash, credit=Decimal("30.00"))
+
+        pnl = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/reports/profit-and-loss/",
+            {"start_date": "2026-12-01", "end_date": "2026-12-31"},
+        )
+        self.assertEqual(pnl.status_code, 200)
+        self.assertEqual(pnl.data["total_income"], "100.00")
+        self.assertEqual(pnl.data["total_expenses"], "30.00")
+        self.assertEqual(pnl.data["net_profit"], "70.00")
+
+        balance = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/reports/balance-sheet/",
+            {"end_date": "2026-12-31"},
+        )
+        self.assertEqual(balance.status_code, 200)
+        self.assertEqual(balance.data["total_assets"], "70.00")
+        self.assertEqual(balance.data["current_and_accumulated_earnings"], "70.00")
+        self.assertTrue(balance.data["is_balanced"])
+
+        cash_flow = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/reports/cash-flow/",
+            {"start_date": "2026-12-01", "end_date": "2026-12-31"},
+        )
+        self.assertEqual(cash_flow.status_code, 200)
+        self.assertEqual(cash_flow.data["operating_cash_flow"], "70.00")
+        self.assertEqual(cash_flow.data["closing_cash_and_bank"], "70.00")
+
+        ledger = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.cash.id}/ledger/",
+            {"start_date": "2026-12-01", "end_date": "2026-12-31"},
+        )
+        self.assertEqual(ledger.status_code, 200)
+        self.assertEqual(ledger.data["closing_balance_debit_positive"], "70.00")
+
+        general = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/")
+        self.assertEqual(general.status_code, 200)
+        self.assertEqual(len(general.data["entries"]), 4)
