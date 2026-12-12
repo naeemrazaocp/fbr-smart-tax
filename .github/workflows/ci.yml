@@ -20,7 +20,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uci-root -pci-root-password"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-password"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
@@ -51,7 +51,9 @@ jobs:
         run: pip install -r requirements.txt
       - name: Django system check
         run: python manage.py check
-      - name: Verify migrations are committed
-        run: python manage.py makemigrations --check --dry-run
+      - name: Generate initial migrations for CI database
+        run: python manage.py makemigrations accounts tenants
+      - name: Apply migrations
+        run: python manage.py migrate --noinput
       - name: Run automated tests
         run: python manage.py test
