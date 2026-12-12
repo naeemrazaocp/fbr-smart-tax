@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-type Role = "OWNER" | "ADMIN" | "ACCOUNTANT" | "STAFF" | "VIEWER";
+type Role = "owner" | "admin" | "accountant" | "staff" | "viewer";
 type Tenant = { id: string; name: string; slug: string; legal_name?: string; tax_registration_number?: string; status: string };
 type Membership = { id: number; tenant: Tenant; role: Role; is_active: boolean; created_at: string };
 type Member = { id: number; email: string; username: string; role: Role; is_active: boolean; created_at: string };
@@ -9,7 +9,7 @@ type Tokens = { access: string; refresh: string };
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 const roleLabels: Record<Role, string> = {
-  OWNER: "Owner", ADMIN: "Administrator", ACCOUNTANT: "Accountant", STAFF: "Staff", VIEWER: "Viewer",
+  owner: "Owner", admin: "Administrator", accountant: "Accountant", staff: "Staff", viewer: "Viewer",
 };
 
 async function api<T>(path: string, token?: string, options: RequestInit = {}): Promise<T> {
@@ -48,14 +48,14 @@ function App() {
   const [legalName, setLegalName] = useState("");
   const [taxNumber, setTaxNumber] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<Role>("STAFF");
+  const [inviteRole, setInviteRole] = useState<Role>("staff");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("token") || "");
 
   const selected = useMemo(() => memberships.find((m) => m.tenant.id === selectedId) || memberships[0], [memberships, selectedId]);
-  const canManage = selected?.role === "OWNER" || selected?.role === "ADMIN";
+  const canManage = selected?.role === "owner" || selected?.role === "admin";
   const isOwner = selected?.role === "OWNER";
 
   const reportError = (e: unknown) => {
@@ -234,7 +234,7 @@ function App() {
               <article className="stat-card"><span>YOUR ACCESS</span><strong>{roleLabels[selected.role]}</strong><small>Workspace permission level</small></article>
             </section>
 
-            {canManage && <section className="panel"><div className="panel-heading"><div><p className="eyebrow">ACCESS CONTROL</p><h2>Invite a team member</h2></div></div><form onSubmit={sendInvitation} className="invite-form"><label>Email address<input required type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="colleague@company.com" /></label><label>Role<select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as Role)}><option value="STAFF">Staff</option><option value="ACCOUNTANT">Accountant</option><option value="VIEWER">Viewer</option>{isOwner && <option value="ADMIN">Administrator</option>}</select></label><button className="button button-primary" disabled={busy}>Send invitation</button></form><p className="muted">Invitations expire after seven days. Administrator access can only be granted by the workspace owner.</p></section>}
+            {canManage && <section className="panel"><div className="panel-heading"><div><p className="eyebrow">ACCESS CONTROL</p><h2>Invite a team member</h2></div></div><form onSubmit={sendInvitation} className="invite-form"><label>Email address<input required type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="colleague@company.com" /></label><label>Role<select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as Role)}><option value="STAFF">Staff</option><option value="accountant">Accountant</option><option value="viewer">Viewer</option>{isOwner && <option value="ADMIN">Administrator</option>}</select></label><button className="button button-primary" disabled={busy}>Send invitation</button></form><p className="muted">Invitations expire after seven days. Administrator access can only be granted by the workspace owner.</p></section>}
 
             <section className="panel"><div className="panel-heading"><div><p className="eyebrow">PEOPLE & PERMISSIONS</p><h2>Team members</h2></div><span className="count-chip">{members.length} total</span></div>
               {members.length ? <div className="table-wrap"><table><thead><tr><th>Member</th><th>Role</th><th>Status</th>{canManage && <th>Manage</th>}</tr></thead><tbody>{members.map((m) => <tr key={m.id}><td><strong>{m.username}</strong><small>{m.email}</small></td><td>{roleLabels[m.role]}</td><td><span className={m.is_active ? "member-status active" : "member-status inactive"}>{m.is_active ? "Active" : "Inactive"}</span></td>{canManage && <td>{m.role !== "OWNER" && <div className="row-actions"><select aria-label={`Role for ${m.email}`} value={m.role} disabled={!isOwner && m.role === "ADMIN"} onChange={(e) => updateMember(m, { role: e.target.value as Role })}><option value="ADMIN" disabled={!isOwner}>Administrator</option><option value="ACCOUNTANT">Accountant</option><option value="STAFF">Staff</option><option value="VIEWER">Viewer</option></select><button className="button button-small button-ghost" onClick={() => updateMember(m, { is_active: !m.is_active })}>{m.is_active ? "Deactivate" : "Activate"}</button></div>}</td>}</tr>)}</tbody></table></div> : <p className="empty-state">No team members found in this workspace.</p>}
