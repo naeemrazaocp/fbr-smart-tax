@@ -91,10 +91,13 @@ function App() {
   }, [tokens, loadTenants]);
 
   useEffect(() => {
-    if (tokens && selected?.tenant.id) {
+    if (tokens && selected?.tenant.id && (selected.role === "owner" || selected.role === "admin")) {
       loadWorkspace(tokens.access, selected.tenant.id).catch(reportError);
+    } else {
+      setMembers([]);
+      setInvitations([]);
     }
-  }, [tokens, selected?.tenant.id, loadWorkspace]);
+  }, [tokens, selected?.tenant.id, selected?.role, loadWorkspace]);
 
   function logout() {
     localStorage.removeItem("fbr-smart-tax-tokens");
