@@ -15,6 +15,7 @@ Base path: `/api/v1/tenants/{tenant_id}/accounting/`
 | GET, POST | `fiscal-years/` | List/create fiscal years |
 | GET, POST | `periods/` | List/create periods within a fiscal year |
 | GET, POST | `journals/` | List/create draft journal entries |
+| GET | `trial-balance/` | Calculate account balances from posted journals only; optional `start_date` and `end_date` filters (`YYYY-MM-DD`) |
 | GET | `journals/{entry_id}/` | Read a journal entry and its lines |
 | PATCH | `journals/{entry_id}/` | Deliberately rejected; create a correcting entry instead |
 | POST | `journals/{entry_id}/post/` | Validate and post a draft journal entry |
@@ -28,6 +29,7 @@ Base path: `/api/v1/tenants/{tenant_id}/accounting/`
 - A line can contain a debit or a credit, never both; values use fixed-point Decimal fields.
 - Only Owner, Administrator, and Accountant roles can create or post journals. Active tenant members can read accounting records.
 - Posting is atomic and locks the draft entry. Posted journals cannot be edited through the API; corrections should be recorded as new journal entries.
+- Trial Balance aggregates posted journal lines only, applies debit/credit normal-balance rules by account type, and returns total debit/credit balances plus a balance flag.
 
 ## Migration and verification
 Run from `backend/`:
