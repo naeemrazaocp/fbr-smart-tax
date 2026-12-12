@@ -62,3 +62,86 @@ class TenantRolePermissionTests(APITestCase):
         request = SimpleNamespace(user=self.accountant)
         view = SimpleNamespace(kwargs={"tenant_id": self.tenant.id})
         self.assertFalse(permission.has_permission(request, view))
+
+
+class TenantMemberManagementTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="owner", email="owner@example.test", password="Strong-test-pass-123")
+        self.admin = User.objects.create_user(username="admin", email="admin@example.test", password="Strong-test-pass-456")
+        self.accountant = User.objects.create_user(username="accountant", email="accountant@example.test", password="Strong-test-pass-789")
+        self.new_user = User.objects.create_user(username="new-user", email="new@example.test", password="Strong-test-pass-000")
+        self.other_owner = User.objects.create_user(username="other-owner", email="other@example.test", password="Strong-test-pass-111")
+        self.tenant = Tenant.objects.create(name="Members Co", slug="members-co")
+        Membership.objects.create(tenant=self.tenant, user=self.owner, role=Membership.Role.OWNER)
+        self.admin_membership = Membership.objects.create(tenant=self.tenant, user=self.admin, role=Membership.Role.ADMIN)
+        self.accountant_membership = Membership.objects.create(tenant=self.tenant, user=self.accountant, role=Membership.Role.ACCOUNTANT)
+        Membership.objects.create(tenant=self.tenant, user=self.other_owner, role=Membership.Role.OWNER)
+        self.list_url = reverse("tenant-members", kwargs={"tenant_id": self.tenant.id})
+
+    def test_owner_can_list_members(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 4)
+
+    def test_owner_can_add_existing_user_as_staff(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(self.list_url, {"email": "NEW@example.test", "role": "staff"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(Membership.objects.filter(tenant=self.tenant, user=self.new_user, role="staff").exists())
+
+    def test_owner_can_grant_admin_role(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(self.list_url, {"email": self.new_user.email, "role": "admin"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_admin_cannot_grant_admin_role(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(self.list_url, {"email": self.new_user.email, "role": "admin"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_accountant_cannot_list_members(self):
+        self.client.force_authenticate(self.accountant)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_cross_tenant_member_management_is_forbidden(self):
+        foreign_tenant = Tenant.objects.create(name="Foreign Co", slug="foreign-co")
+        Membership.objects.create(tenant=foreign_tenant, user=self.other_owner, role=Membership.Role.OWNER)
+        self.client.force_authenticate(self.owner)
+        response = self.client.get(reverse("tenant-members", kwargs={"tenant_id": foreign_tenant.id}))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_cannot_modify_another_admin(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.patch(
+            reverse("tenant-member-detail", kwargs={"tenant_id": self.tenant.id, "membership_id": self.admin_membership.id}),
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_owner_cannot_be_deactivated_through_member_api(self):
+        owner_membership = Membership.objects.get(tenant=self.tenant, user=self.owner)
+        self.client.force_authenticate(self.other_owner)
+        response = self.client.patch(
+            reverse("tenant-member-detail", kwargs={"tenant_id": self.tenant.id, "membership_id": owner_membership.id}),
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_owner_can_deactivate_staff_and_reactivate(self):
+        self.client.force_authenticate(self.owner)
+        url = reverse("tenant-member-detail", kwargs={"tenant_id": self.tenant.id, "membership_id": self.accountant_membership.id})
+        response = self.client.patch(url, {"is_active": False}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data["is_active"])
+        response = self.client.patch(url, {"is_active": True}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["is_active"])
+
+    def test_duplicate_membership_is_rejected(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(self.list_url, {"email": self.admin.email, "role": "staff"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
