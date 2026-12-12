@@ -1,6 +1,6 @@
 # Phase 1 — Foundation
 
-## Included in this initial scaffold
+## Implemented scaffold
 - Django 5.2 project configuration and Django REST Framework.
 - MySQL 8.4 connection settings sourced from environment variables.
 - Custom user model with unique email address.
@@ -8,18 +8,30 @@
 - Versioned API health endpoint.
 - Docker Compose MySQL development service.
 
+## Phase 1.2 APIs
+- `POST /api/v1/auth/token/` — obtain JWT access and refresh tokens (Django username/password authentication).
+- `POST /api/v1/auth/token/refresh/` — refresh an access token.
+- `GET /api/v1/tenants/` — list the authenticated user's active tenant memberships.
+- `POST /api/v1/tenants/register/` — create a tenant and assign the authenticated user as owner.
+- `GET /api/v1/tenants/{tenant_id}/` — retrieve a tenant only when the authenticated user has an active membership.
+- `GET /api/v1/health/` — API health check.
+
 ## Security and tenancy rules
 - Every tenant-owned business record must carry a non-null tenant foreign key.
-- Resolve the active tenant from an authenticated user's active membership; never trust a tenant ID supplied by the browser without checking membership.
+- Resolve tenant access from an authenticated user's active membership; never trust a tenant ID supplied by the browser without checking membership.
 - Scope every queryset and write operation to the resolved tenant.
 - Use database constraints and service-layer checks to prevent cross-tenant access.
 - Posted accounting entries will be immutable; corrections should use reversals, not destructive edits.
 - Keep secrets in environment variables; never commit `.env` files or production credentials.
 
-## Next implementation steps
-1. Add automated tests for membership and tenant isolation.
-2. Add tenant-selection and authentication APIs with role-based permissions.
-3. Generate and review initial migrations after confirming the MySQL development environment.
-4. Add CI checks, linting, and dependency/security scanning.
+## Automated tests added
+Tenant API tests cover own-tenant access, cross-tenant denial, owner membership on tenant creation, and membership list scoping. These tests have been committed but have **not yet been executed** in a configured environment.
 
-> This is a starting scaffold, not a production-ready security certification. Tenant isolation must be enforced and tested at every API and service boundary before deployment.
+## Next implementation steps
+1. Run Django checks and the tenant test suite against MySQL.
+2. Generate and review initial migrations for the custom user and tenant apps.
+3. Add registration/invitation workflow, password reset, and role-based permissions.
+4. Add tenant scoping to each future business module and test every API boundary.
+5. Add CI checks, linting, and dependency/security scanning.
+
+> This is a development scaffold, not production-ready security certification. Tenant isolation must be enforced and tested at every API and service boundary before deployment. Do not use with production data until migrations, authentication policies, security tests, backups, and deployment hardening are complete.
