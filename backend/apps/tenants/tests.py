@@ -3,6 +3,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 from .models import Membership, Tenant
+from .permissions import IsTenantAdmin
 
 User = get_user_model()
 
@@ -38,3 +39,26 @@ class TenantAccessTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
         self.assertEqual(str(response.data[0]["tenant"]["id"]), str(self.tenant_a.id))
+
+
+class TenantRolePermissionTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="owner", email="owner@example.test", password="Strong-test-pass-123")
+        self.accountant = User.objects.create_user(username="accountant", email="accountant@example.test", password="Strong-test-pass-456")
+        self.tenant = Tenant.objects.create(name="Role Test Co", slug="role-test-co")
+        Membership.objects.create(tenant=self.tenant, user=self.owner, role=Membership.Role.OWNER)
+        Membership.objects.create(tenant=self.tenant, user=self.accountant, role=Membership.Role.ACCOUNTANT)
+
+    def test_owner_passes_admin_permission(self):
+        from types import SimpleNamespace
+        permission = IsTenantAdmin()
+        request = SimpleNamespace(user=self.owner)
+        view = SimpleNamespace(kwargs={"tenant_id": self.tenant.id})
+        self.assertTrue(permission.has_permission(request, view))
+
+    def test_accountant_does_not_pass_admin_permission(self):
+        from types import SimpleNamespace
+        permission = IsTenantAdmin()
+        request = SimpleNamespace(user=self.accountant)
+        view = SimpleNamespace(kwargs={"tenant_id": self.tenant.id})
+        self.assertFalse(permission.has_permission(request, view))
