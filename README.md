@@ -59,7 +59,11 @@ Tenant endpoints are under `/api/v1/tenants/`:
 - `POST /{tenant_id}/members/` — add an already-registered user by email with a role (Owner/Admin; only Owner can grant Admin).
 - `PATCH /{tenant_id}/members/{membership_id}/` — change a member's role or active status (Owner/Admin, with role boundaries).
 
-Member removal is implemented as deactivation to preserve membership history. The member-management API does not support creating Owner memberships or transferring ownership. Invitations for people who do not yet have an account are not included in this phase.
+Member removal is implemented as deactivation to preserve membership history. The member-management API does not support creating Owner memberships or transferring ownership. - `POST /{tenant_id}/invitations/` — send an invitation to an email address (Owner/Admin; only Owner can invite an Admin).
+- `GET /{tenant_id}/invitations/` — list invitation records for the tenant (Owner/Admin).
+- `POST /invitations/accept/` — accept an invitation while authenticated as the invited email address.
+
+Invitation tokens are random, stored only as SHA-256 digests, expire after seven days, and are single-use. A newly issued invitation to the same address revokes its previous pending invitation. The invitation email link is built from `TENANT_INVITATION_FRONTEND_URL`; the frontend must provide an accept-invitation page that signs the recipient in and submits the token to the API. SMTP must be configured for deployed email delivery.
 
 GitHub Actions runs Django checks and automated tests on pushes and pull requests to `main`.
 
