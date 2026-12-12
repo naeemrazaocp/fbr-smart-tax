@@ -12,11 +12,49 @@ const roleLabels: Record<Role, string> = {
   owner: "Owner", admin: "Administrator", accountant: "Accountant", staff: "Staff", viewer: "Viewer",
 };
 
+type StoredTokens = { access: string; refresh: string };
+
+function readStoredTokens(): StoredTokens | null {
+  try {
+    const raw = sessionStorage.getItem("fbr-smart-tax-tokens");
+    return raw ? JSON.parse(raw) as StoredTokens : null;
+  } catch {
+    sessionStorage.removeItem("fbr-smart-tax-tokens");
+    return null;
+  }
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  const stored = readStoredTokens();
+  if (!stored?.refresh) return null;
+  const response = await fetch(`${API_BASE}/auth/token/refresh/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh: stored.refresh }),
+  });
+  if (!response.ok) {
+    sessionStorage.removeItem("fbr-smart-tax-tokens");
+    return null;
+  }
+  const result = await response.json() as { access: string; refresh?: string };
+  const updated = { access: result.access, refresh: result.refresh || stored.refresh };
+  sessionStorage.setItem("fbr-smart-tax-tokens", JSON.stringify(updated));
+  return updated.access;
+}
+
 async function api<T>(path: string, token?: string, options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers);
-  headers.set("Content-Type", "application/json");
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const send = async (access?: string) => {
+    const headers = new Headers(options.headers);
+    headers.set("Content-Type", "application/json");
+    if (access) headers.set("Authorization", `Bearer ${access}`);
+    return fetch(`${API_BASE}${path}`, { ...options, headers });
+  };
+  const storedAccess = readStoredTokens()?.access;
+  let response = await send(token || storedAccess);
+  if (response.status === 401 && (token || storedAccess) && !path.includes("/auth/token/refresh/")) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) response = await send(refreshed);
+  }
   const raw = await response.text();
   let data: unknown = null;
   try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
@@ -31,8 +69,7 @@ async function api<T>(path: string, token?: string, options: RequestInit = {}): 
 
 function App() {
   const [tokens, setTokens] = useState<Tokens | null>(() => {
-    const saved = localStorage.getItem("fbr-smart-tax-tokens");
-    return saved ? JSON.parse(saved) as Tokens : null;
+    return readStoredTokens();
   });
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -100,7 +137,7 @@ function App() {
   }, [tokens, selected?.tenant.id, selected?.role, loadWorkspace]);
 
   function logout() {
-    localStorage.removeItem("fbr-smart-tax-tokens");
+    sessionStorage.removeItem("fbr-smart-tax-tokens");
     setTokens(null);
     setMemberships([]);
     setMembers([]);
@@ -121,7 +158,7 @@ function App() {
       const result = await api<Tokens>("/auth/token/", undefined, {
         method: "POST", body: JSON.stringify({ email, password }),
       });
-      localStorage.setItem("fbr-smart-tax-tokens", JSON.stringify(result));
+      sessionStorage.setItem("fbr-smart-tax-tokens", JSON.stringify(result));
       setTokens(result);
       setNotice(isRegister ? "Account created. You are now signed in." : "Welcome back.");
       setPassword("");
