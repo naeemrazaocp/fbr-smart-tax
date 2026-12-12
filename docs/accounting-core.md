@@ -42,3 +42,29 @@ python manage.py test apps.accounting
 ```
 
 CI currently generates initial migrations dynamically. Before production, generate and commit reviewed migration files in a controlled Django/MySQL environment. Database constraints supplement serializer validation; they do not replace role authorization, tenant isolation, or accounting review.
+
+## Phase 1.10 — Financial Statements and Ledgers
+
+The following tenant-scoped reports read posted journal entries only:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `general-ledger/` | Chronological posted journal lines across all accounts |
+| GET | `accounts/{account_id}/ledger/` | Account activity, opening balance, and running/closing balance |
+| GET | `reports/profit-and-loss/` | Income, expenses, and net profit for an optional date range |
+| GET | `reports/balance-sheet/` | Assets, liabilities, equity, and accumulated/current earnings as of a required date |
+| GET | `reports/cash-flow/` | Cash movement by operating, investing, financing, and unclassified categories |
+
+Date filters use `YYYY-MM-DD`. Profit & Loss accepts optional `start_date` and `end_date`; Balance Sheet requires `end_date`; Cash Flow requires both dates.
+
+### Cash flow account setup
+
+Mark each cash or bank ledger account with `is_cash_account: true`. Set `cash_flow_category` on relevant non-cash counterpart accounts to one of `operating`, `investing`, or `financing`. When a journal contains multiple or missing counterpart categories, its cash movement is reported as unclassified rather than guessed. Review classification with an accountant before relying on the report for statutory or management reporting.
+
+### Reporting assumptions
+
+- General Ledger and Account Ledger include posted entries only; drafts are excluded.
+- Account balances are presented as debit-positive in the Account Ledger.
+- Profit & Loss presents income and expenses using their normal credit/debit balances.
+- Balance Sheet calculates accumulated earnings from posted income and expense activity through the as-of date. A formal year-end closing/retained-earnings transfer workflow is not yet implemented.
+- Cash Flow classification is a foundational categorization method, not yet a full IAS 7 indirect-method statement or a cash-flow mapping engine.
