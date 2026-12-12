@@ -16,6 +16,7 @@ backend/
   apps/
     accounts/       # Registration, email login, password reset
     tenants/        # Tenants, memberships, invitations
+    accounting/     # Chart of accounts, periods, double-entry journals
   config/           # Django settings and entrypoints
   manage.py
   requirements.txt
@@ -43,7 +44,7 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py check
-python manage.py makemigrations accounts tenants
+python manage.py makemigrations accounts tenants accounting
 python manage.py migrate
 python manage.py runserver
 ```
@@ -106,3 +107,19 @@ Follow [the frontend and API integration checklist](docs/frontend-integration-ch
 GitHub Actions is configured to run Django checks, backend tests, and a frontend TypeScript/Vite production build. A successful CI run and a local frontend production build have **not yet been verified**. Run `npm run build` in `frontend/` and check the GitHub Actions result before treating the frontend as release-ready.
 
 This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
+
+
+## Phase 1.9 — Accounting Core
+
+The tenant-scoped Accounting Core is available under `/api/v1/tenants/{tenant_id}/accounting/`:
+- `GET, POST account-groups/` — create and list account groups (Asset, Liability, Equity, Income, Expense).
+- `GET, POST accounts/` — create and list the Chart of Accounts, including parent accounts and posting controls.
+- `GET, POST fiscal-years/` — manage tenant fiscal years.
+- `GET, POST periods/` — manage accounting periods within a fiscal year.
+- `GET, POST journals/` — list and create balanced draft journal entries.
+- `GET journals/{entry_id}/` — read journal details and debit/credit totals.
+- `POST journals/{entry_id}/post/` — atomically validate and post a draft journal.
+
+All accounting reads require active tenant membership. Setup writes and journal creation/posting require Owner, Administrator, or Accountant membership. Journal lines use Decimal amounts, must balance, and cannot cross tenant boundaries. Posted entries cannot be edited through the API; use a correcting journal entry.
+
+See [Accounting Core documentation](docs/accounting-core.md) for payload guidance and verification commands. CI now generates the accounting app's initial migrations before running tests. Migration files still need to be generated and reviewed in the development environment before production deployment.
