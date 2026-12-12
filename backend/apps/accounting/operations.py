@@ -56,6 +56,8 @@ class OpeningBalanceView(APIView):
             raise ValidationError("Opening balances require an open fiscal year.")
         if JournalEntry.objects.filter(tenant=tenant, fiscal_year=year, entry_kind="opening").exists():
             raise ValidationError("Opening balances have already been recorded for this fiscal year.")
+        if JournalEntry.objects.filter(tenant=tenant, fiscal_year=year, status=JournalEntry.Status.POSTED).exists():
+            raise ValidationError("Opening balances must be the first posted journal in the fiscal year.")
         if JournalEntry.objects.filter(tenant=tenant, status=JournalEntry.Status.POSTED, entry_date__lt=year.start_date).exists():
             raise ValidationError("Earlier posted activity exists; opening balances cannot be backdated over it.")
         raw_lines = request.data.get("lines")
