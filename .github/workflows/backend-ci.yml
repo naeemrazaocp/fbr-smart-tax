@@ -55,5 +55,7 @@ jobs:
           pip install -r requirements.txt
       - name: Django system check
         run: python manage.py check
+      - name: Generate CI-only initial migrations
+        run: python manage.py makemigrations accounts tenants
       - name: Run tenant API tests
         run: python manage.py test apps.tenants --verbosity 2
