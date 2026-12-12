@@ -145,3 +145,85 @@ class TenantMemberManagementTests(APITestCase):
         self.client.force_authenticate(self.owner)
         response = self.client.post(self.list_url, {"email": self.admin.email, "role": "staff"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+
+
+from datetime import timedelta
+from urllib.parse import urlsplit, parse_qs
+from django.core import mail
+from django.test import override_settings
+from django.utils import timezone
+from .models import TenantInvitation
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class TenantInvitationTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="invite-owner", email="invite-owner@example.test", password="Strong-test-pass-123")
+        self.admin = User.objects.create_user(username="invite-admin", email="invite-admin@example.test", password="Strong-test-pass-456")
+        self.recipient = User.objects.create_user(username="invite-recipient", email="recipient@example.test", password="Strong-test-pass-789")
+        self.other = User.objects.create_user(username="invite-other", email="other-recipient@example.test", password="Strong-test-pass-000")
+        self.tenant = Tenant.objects.create(name="Invitation Co", slug="invitation-co")
+        Membership.objects.create(tenant=self.tenant, user=self.owner, role=Membership.Role.OWNER)
+        Membership.objects.create(tenant=self.tenant, user=self.admin, role=Membership.Role.ADMIN)
+        self.invite_url = reverse("tenant-invitations", kwargs={"tenant_id": self.tenant.id})
+        self.accept_url = reverse("tenant-invitation-accept")
+
+    def create_invitation(self, role="staff"):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(self.invite_url, {"email": self.recipient.email, "role": role}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        token = parse_qs(urlsplit(mail.outbox[-1].body.split("open this link to accept: ", 1)[1].splitlines()[0]).query)["token"][0]
+        return response, token
+
+    def test_owner_can_invite_and_email_is_sent(self):
+        response, token = self.create_invitation()
+        self.assertTrue(token)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.recipient.email])
+        self.assertEqual(response.data["role"], "staff")
+        self.assertFalse(TenantInvitation.objects.get().token_digest == token)
+
+    def test_invited_user_can_accept(self):
+        _, token = self.create_invitation("accountant")
+        self.client.force_authenticate(self.recipient)
+        response = self.client.post(self.accept_url, {"token": token}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["role"], "accountant")
+        self.assertTrue(TenantInvitation.objects.get().accepted_at)
+
+    def test_wrong_account_cannot_accept_invitation(self):
+        _, token = self.create_invitation()
+        self.client.force_authenticate(self.other)
+        response = self.client.post(self.accept_url, {"token": token}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_invitation_cannot_be_reused(self):
+        _, token = self.create_invitation()
+        self.client.force_authenticate(self.recipient)
+        first = self.client.post(self.accept_url, {"token": token}, format="json")
+        second = self.client.post(self.accept_url, {"token": token}, format="json")
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_expired_invitation_is_rejected(self):
+        _, token = self.create_invitation()
+        invitation = TenantInvitation.objects.get()
+        invitation.expires_at = timezone.now() - timedelta(minutes=1)
+        invitation.save(update_fields=["expires_at"])
+        self.client.force_authenticate(self.recipient)
+        response = self.client.post(self.accept_url, {"token": token}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_admin_cannot_invite_another_admin(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(self.invite_url, {"email": self.recipient.email, "role": "admin"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_new_invitation_revokes_previous_pending_invitation(self):
+        self.create_invitation()
+        old_invitation = TenantInvitation.objects.get()
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(self.invite_url, {"email": self.recipient.email, "role": "viewer"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        old_invitation.refresh_from_db()
+        self.assertIsNotNone(old_invitation.revoked_at)
