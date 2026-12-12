@@ -56,6 +56,6 @@ jobs:
       - name: Django system check
         run: python manage.py check
       - name: Generate CI-only initial migrations
-        run: python manage.py makemigrations accounts tenants
+        run: python manage.py makemigrations accounts tenants accounting
       - name: Run tenant API tests
-        run: python manage.py test apps.tenants --verbosity 2
+        run: python manage.py test apps.tenants apps.accounting --verbosity 2
