@@ -1,6 +1,6 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
-from .models import Tenant, Membership
+from .models import Tenant, Membership, TenantInvitation
 
 
 User = get_user_model()
@@ -65,3 +65,24 @@ class UpdateTenantMemberSerializer(serializers.Serializer):
         if not attrs:
             raise serializers.ValidationError("Provide at least one field to update.")
         return attrs
+
+
+class CreateTenantInvitationSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    role = serializers.ChoiceField(choices=[
+        (Membership.Role.ADMIN, "Administrator"),
+        (Membership.Role.ACCOUNTANT, "Accountant"),
+        (Membership.Role.STAFF, "Staff"),
+        (Membership.Role.VIEWER, "Viewer"),
+    ], default=Membership.Role.STAFF)
+
+
+class AcceptTenantInvitationSerializer(serializers.Serializer):
+    token = serializers.CharField(trim_whitespace=True, max_length=200)
+
+
+class TenantInvitationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TenantInvitation
+        fields = ["id", "email", "role", "created_at", "expires_at", "accepted_at", "revoked_at"]
+        read_only_fields = fields
