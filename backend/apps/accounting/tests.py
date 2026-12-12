@@ -52,6 +52,11 @@ class AccountingApiTests(TestCase):
         self.assertEqual(posted.data["status"], "posted")
         self.assertEqual(posted.data["total_debit"], "1000.00")
         self.assertEqual(posted.data["total_credit"], "1000.00")
+        trial = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/")
+        self.assertEqual(trial.status_code, 200)
+        self.assertEqual(trial.data["total_debit"], "1000.00")
+        self.assertEqual(trial.data["total_credit"], "1000.00")
+        self.assertTrue(trial.data["is_balanced"])
 
     def test_unbalanced_journal_is_rejected(self):
         payload = {
