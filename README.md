@@ -118,6 +118,7 @@ The tenant-scoped Accounting Core is available under `/api/v1/tenants/{tenant_id
 - `GET, POST periods/` — manage accounting periods within a fiscal year.
 - `GET, POST journals/` — list and create balanced draft journal entries.
 - `GET journals/{entry_id}/` — read journal details and debit/credit totals.
+- `GET trial-balance/` — calculate the Trial Balance from posted journal lines, with optional date filters.
 - `POST journals/{entry_id}/post/` — atomically validate and post a draft journal.
 
 All accounting reads require active tenant membership. Setup writes and journal creation/posting require Owner, Administrator, or Accountant membership. Journal lines use Decimal amounts, must balance, and cannot cross tenant boundaries. Posted entries cannot be edited through the API; use a correcting journal entry.
