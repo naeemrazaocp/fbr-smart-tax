@@ -16,7 +16,7 @@ backend/
   apps/
     accounts/       # Registration, email login, password reset
     tenants/        # Tenants, memberships, invitations
-    accounting/     # Chart of accounts, periods, double-entry journals
+    accounting/     # Chart of accounts, periods, journals, financial statements
   config/           # Django settings and entrypoints
   manage.py
   requirements.txt
@@ -124,3 +124,14 @@ The tenant-scoped Accounting Core is available under `/api/v1/tenants/{tenant_id
 All accounting reads require active tenant membership. Setup writes and journal creation/posting require Owner, Administrator, or Accountant membership. Journal lines use Decimal amounts, must balance, and cannot cross tenant boundaries. Posted entries cannot be edited through the API; use a correcting journal entry.
 
 See [Accounting Core documentation](docs/accounting-core.md) for payload guidance and verification commands. CI now generates the accounting app's initial migrations before running tests. Migration files still need to be generated and reviewed in the development environment before production deployment.
+
+### Phase 1.10 — Financial Statements
+
+The Accounting API now also exposes:
+- `GET general-ledger/` — chronological posted journal lines across accounts.
+- `GET accounts/{account_id}/ledger/` — account ledger with opening and running balances.
+- `GET reports/profit-and-loss/` — income, expenses, and net profit.
+- `GET reports/balance-sheet/?end_date=YYYY-MM-DD` — assets, liabilities, equity, and accumulated earnings as of a date.
+- `GET reports/cash-flow/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` — cash movement by operating, investing, financing, and unclassified categories.
+
+Reports are tenant-scoped and use posted journal entries only. Configure cash/bank accounts with `is_cash_account=true` and assign cash-flow categories to counterpart accounts for better cash-flow classification. Mixed or untagged journal categories remain unclassified. See [Accounting Core documentation](docs/accounting-core.md) for assumptions and limitations.
