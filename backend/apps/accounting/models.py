@@ -28,6 +28,11 @@ class AccountGroup(models.Model):
 
 
 class Account(models.Model):
+    class CashFlowCategory(models.TextChoices):
+        OPERATING = "operating", "Operating"
+        INVESTING = "investing", "Investing"
+        FINANCING = "financing", "Financing"
+
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT, related_name="accounts")
     group = models.ForeignKey(AccountGroup, on_delete=models.PROTECT, related_name="accounts")
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
@@ -36,6 +41,8 @@ class Account(models.Model):
     account_type = models.CharField(max_length=12, choices=AccountGroup.AccountType.choices)
     is_active = models.BooleanField(default=True)
     allow_posting = models.BooleanField(default=True)
+    is_cash_account = models.BooleanField(default=False)
+    cash_flow_category = models.CharField(max_length=12, choices=CashFlowCategory.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
