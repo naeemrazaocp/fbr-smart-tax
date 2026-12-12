@@ -1,0 +1,254 @@
+from datetime import date
+from decimal import Decimal
+from io import BytesIO
+
+from django.db import transaction
+from django.db.models import Sum
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.tenants.models import Tenant
+from .models import Account, AccountGroup, AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
+from .permissions import CanManageAccounting, IsActiveAccountingMember
+
+
+ZERO = Decimal("0.00")
+
+
+def tenant_for(tenant_id):
+    return get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+
+
+def audit(tenant, actor, action, obj, metadata=None):
+    AccountingAuditEvent.objects.create(
+        tenant=tenant, actor=actor, action=action,
+        object_type=obj.__class__.__name__, object_id=str(obj.pk),
+        metadata=metadata or {},
+    )
+
+
+def journal_number(tenant, prefix):
+    return f"{prefix}-{timezone.now().strftime('%Y%m%d%H%M%S%f')}"
+
+
+def period_for_date(fiscal_year, entry_date):
+    return get_object_or_404(
+        AccountingPeriod, fiscal_year=fiscal_year,
+        start_date__lte=entry_date, end_date__gte=entry_date,
+        status=AccountingPeriod.Status.OPEN,
+    )
+
+
+class OpeningBalanceView(APIView):
+    permission_classes = [CanManageAccounting]
+
+    @transaction.atomic
+    def post(self, request, tenant_id):
+        tenant = tenant_for(tenant_id)
+        year_id = request.data.get("fiscal_year")
+        year = get_object_or_404(FiscalYear.objects.select_for_update(), pk=year_id, tenant=tenant)
+        if year.status != FiscalYear.Status.OPEN:
+            raise ValidationError("Opening balances require an open fiscal year.")
+        if JournalEntry.objects.filter(tenant=tenant, fiscal_year=year, entry_kind="opening").exists():
+            raise ValidationError("Opening balances have already been recorded for this fiscal year.")
+        if JournalEntry.objects.filter(tenant=tenant, status=JournalEntry.Status.POSTED, entry_date__lt=year.start_date).exists():
+            raise ValidationError("Earlier posted activity exists; opening balances cannot be backdated over it.")
+        raw_lines = request.data.get("lines")
+        if not isinstance(raw_lines, list) or len(raw_lines) < 2:
+            raise ValidationError({"lines": "Provide at least two opening balance lines."})
+        lines = []
+        debit = credit = ZERO
+        for raw in raw_lines:
+            account = get_object_or_404(Account, pk=raw.get("account"), tenant=tenant, is_active=True, allow_posting=True)
+            dr, cr = Decimal(str(raw.get("debit", "0"))), Decimal(str(raw.get("credit", "0")))
+            if dr < ZERO or cr < ZERO or (dr > ZERO and cr > ZERO) or (dr == ZERO and cr == ZERO):
+                raise ValidationError("Each opening line must contain one positive debit or credit.")
+            lines.append(JournalLine(account=account, debit=dr, credit=cr, description=raw.get("description", "Opening balance")))
+            debit += dr
+            credit += cr
+        if debit <= ZERO or debit != credit:
+            raise ValidationError("Opening balances must have equal, positive debit and credit totals.")
+        period = period_for_date(year, year.start_date)
+        entry = JournalEntry.objects.create(
+            tenant=tenant, fiscal_year=year, period=period,
+            entry_number=journal_number(tenant, "OB"), entry_date=year.start_date,
+            narration="Opening balances", created_by=request.user,
+            status=JournalEntry.Status.POSTED, posted_at=timezone.now(), entry_kind="opening",
+        )
+        for line in lines:
+            line.entry = entry
+        JournalLine.objects.bulk_create(lines)
+        audit(tenant, request.user, "opening_balances_posted", entry, {"line_count": len(lines), "total": str(debit)})
+        return Response({"journal_id": entry.id, "entry_number": entry.entry_number, "status": entry.status, "total_debit": f"{debit:.2f}", "total_credit": f"{credit:.2f}"}, status=status.HTTP_201_CREATED)
+
+
+class FiscalYearCloseView(APIView):
+    permission_classes = [CanManageAccounting]
+
+    @transaction.atomic
+    def post(self, request, tenant_id, fiscal_year_id):
+        tenant = tenant_for(tenant_id)
+        year = get_object_or_404(FiscalYear.objects.select_for_update(), pk=fiscal_year_id, tenant=tenant)
+        if year.status != FiscalYear.Status.OPEN:
+            raise ValidationError("This fiscal year is already closed.")
+        if JournalEntry.objects.filter(tenant=tenant, fiscal_year=year, status=JournalEntry.Status.DRAFT).exists():
+            raise ValidationError("Post or remove all draft journals before closing the fiscal year.")
+        retained_id = request.data.get("retained_earnings_account")
+        retained = get_object_or_404(Account, pk=retained_id, tenant=tenant, is_active=True, allow_posting=True, account_type=AccountGroup.AccountType.EQUITY)
+        period = period_for_date(year, year.end_date)
+        totals = JournalLine.objects.filter(
+            entry__tenant=tenant, entry__fiscal_year=year, entry__status=JournalEntry.Status.POSTED,
+            account__account_type__in=[AccountGroup.AccountType.INCOME, AccountGroup.AccountType.EXPENSE],
+        ).values("account_id", "account__account_type").annotate(debit=Sum("debit"), credit=Sum("credit"))
+        closing_lines = []
+        total_debit = total_credit = ZERO
+        for item in totals:
+            debit = item["debit"] or ZERO
+            credit = item["credit"] or ZERO
+            if item["account__account_type"] == AccountGroup.AccountType.INCOME:
+                amount = credit - debit
+                if amount > ZERO:
+                    closing_lines.append(JournalLine(account_id=item["account_id"], debit=amount, description="Close income account"))
+                    total_debit += amount
+                elif amount < ZERO:
+                    closing_lines.append(JournalLine(account_id=item["account_id"], credit=-amount, description="Close income account"))
+                    total_credit += -amount
+            else:
+                amount = debit - credit
+                if amount > ZERO:
+                    closing_lines.append(JournalLine(account_id=item["account_id"], credit=amount, description="Close expense account"))
+                    total_credit += amount
+                elif amount < ZERO:
+                    closing_lines.append(JournalLine(account_id=item["account_id"], debit=-amount, description="Close expense account"))
+                    total_debit += -amount
+        if not closing_lines:
+            raise ValidationError("There are no income or expense balances to close.")
+        net = total_debit - total_credit
+        if net > ZERO:
+            closing_lines.append(JournalLine(account=retained, credit=net, description="Transfer net loss/profit to retained earnings" if net < ZERO else "Transfer net result to retained earnings"))
+            total_credit += net
+        elif net < ZERO:
+            closing_lines.append(JournalLine(account=retained, debit=-net, description="Transfer net result to retained earnings"))
+            total_debit += -net
+        if total_debit != total_credit:
+            raise ValidationError("Calculated closing journal is not balanced; closing was cancelled.")
+        entry = JournalEntry.objects.create(
+            tenant=tenant, fiscal_year=year, period=period,
+            entry_number=journal_number(tenant, "CLOSE"), entry_date=year.end_date,
+            narration=f"Fiscal year closing — {year.name}", created_by=request.user,
+            status=JournalEntry.Status.POSTED, posted_at=timezone.now(), entry_kind="closing",
+        )
+        for line in closing_lines:
+            line.entry = entry
+        JournalLine.objects.bulk_create(closing_lines)
+        year.status = FiscalYear.Status.CLOSED
+        year.save(update_fields=["status"])
+        for accounting_period in year.periods.filter(status=AccountingPeriod.Status.OPEN):
+            accounting_period.status = AccountingPeriod.Status.CLOSED
+            accounting_period.save(update_fields=["status"])
+        audit(tenant, request.user, "fiscal_year_closed", entry, {"fiscal_year_id": year.id, "retained_earnings_account": retained.id})
+        return Response({"fiscal_year_id": year.id, "status": year.status, "closing_journal_id": entry.id, "entry_number": entry.entry_number, "total_debit": f"{total_debit:.2f}", "total_credit": f"{total_credit:.2f}"})
+
+
+class ReverseJournalView(APIView):
+    permission_classes = [CanManageAccounting]
+
+    @transaction.atomic
+    def post(self, request, tenant_id, entry_id):
+        tenant = tenant_for(tenant_id)
+        original = get_object_or_404(
+            JournalEntry.objects.select_for_update().prefetch_related("lines"),
+            pk=entry_id, tenant=tenant,
+        )
+        if original.status != JournalEntry.Status.POSTED:
+            raise ValidationError("Only posted journals can be reversed.")
+        if hasattr(original, "reversal_entry"):
+            raise ValidationError("This journal already has a reversal.")
+        reversal_date_raw = request.data.get("entry_date")
+        from django.utils.dateparse import parse_date
+        reversal_date = parse_date(reversal_date_raw) if reversal_date_raw else timezone.localdate()
+        if not reversal_date:
+            raise ValidationError({"entry_date": "Use YYYY-MM-DD."})
+        year = get_object_or_404(FiscalYear, tenant=tenant, status=FiscalYear.Status.OPEN, start_date__lte=reversal_date, end_date__gte=reversal_date)
+        period = period_for_date(year, reversal_date)
+        reversal = JournalEntry.objects.create(
+            tenant=tenant, fiscal_year=year, period=period,
+            entry_number=journal_number(tenant, "REV"), entry_date=reversal_date,
+            narration=f"Reversal of {original.entry_number}", created_by=request.user,
+            status=JournalEntry.Status.POSTED, posted_at=timezone.now(),
+            entry_kind="reversal", reverses=original,
+        )
+        JournalLine.objects.bulk_create([
+            JournalLine(entry=reversal, account=line.account, description=f"Reversal: {line.description}"[:240], debit=line.credit, credit=line.debit)
+            for line in original.lines.all()
+        ])
+        audit(tenant, request.user, "journal_reversed", reversal, {"original_journal_id": original.id, "original_entry_number": original.entry_number})
+        return Response({"reversal_journal_id": reversal.id, "original_journal_id": original.id, "entry_number": reversal.entry_number, "status": reversal.status})
+
+
+class AccountingAuditTrailView(APIView):
+    permission_classes = [CanManageAccounting]
+
+    def get(self, request, tenant_id):
+        tenant = tenant_for(tenant_id)
+        qs = AccountingAuditEvent.objects.filter(tenant=tenant).select_related("actor")[:500]
+        return Response([{
+            "id": event.id, "actor": event.actor_id,
+            "actor_email": event.actor.email if event.actor else None,
+            "action": event.action, "object_type": event.object_type,
+            "object_id": event.object_id, "metadata": event.metadata,
+            "created_at": event.created_at.isoformat(),
+        } for event in qs])
+
+
+class TrialBalanceExportView(APIView):
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        tenant = tenant_for(tenant_id)
+        accounts = Account.objects.filter(tenant=tenant, is_active=True).order_by("code")
+        rows = []
+        for account in accounts:
+            totals = JournalLine.objects.filter(
+                account=account, entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+            ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
+            net = (totals["debit"] or ZERO) - (totals["credit"] or ZERO)
+            debit_normal = account.account_type in (AccountGroup.AccountType.ASSET, AccountGroup.AccountType.EXPENSE)
+            debit_balance = max(net, ZERO) if debit_normal else max(-net, ZERO)
+            credit_balance = max(-net, ZERO) if debit_normal else max(net, ZERO)
+            rows.append((account.code, account.name, account.account_type, debit_balance, credit_balance))
+        fmt = request.query_params.get("format", "xlsx").lower()
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Trial Balance"
+            sheet.append(["Account Code", "Account Name", "Type", "Debit", "Credit"])
+            for row in rows:
+                sheet.append([row[0], row[1], row[2], float(row[3]), float(row[4])])
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="trial-balance.xlsx"'
+            return response
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4, landscape
+            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+            output = BytesIO()
+            table_data = [["Account Code", "Account Name", "Type", "Debit", "Credit"]]
+            table_data += [[a, b, c, f"{d:.2f}", f"{e:.2f}"] for a, b, c, d, e in rows]
+            table_data.append(["", "TOTAL", "", f"{sum((r[3] for r in rows), ZERO):.2f}", f"{sum((r[4] for r in rows), ZERO):.2f}"])
+            doc = SimpleDocTemplate(output, pagesize=landscape(A4))
+            table = Table(table_data, repeatRows=1)
+            table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("ALIGN", (3, 1), (-1, -1), "RIGHT")]))
+            doc.build([table])
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="trial-balance.pdf"'
+            return response
+        raise ValidationError("format must be xlsx or pdf.")
