@@ -34,6 +34,7 @@ async function refreshAccessToken(): Promise<string | null> {
   });
   if (!response.ok) {
     sessionStorage.removeItem("fbr-smart-tax-tokens");
+    window.dispatchEvent(new Event("fbr-auth-expired"));
     return null;
   }
   const result = await response.json() as { access: string; refresh?: string };
@@ -126,6 +127,12 @@ function App() {
       if (String(e).includes("401")) logout();
     });
   }, [tokens, loadTenants]);
+
+  useEffect(() => {
+    const handleExpiredSession = () => logout();
+    window.addEventListener("fbr-auth-expired", handleExpiredSession);
+    return () => window.removeEventListener("fbr-auth-expired", handleExpiredSession);
+  }, []);
 
   useEffect(() => {
     if (tokens && selected?.tenant.id && (selected.role === "owner" || selected.role === "admin")) {
