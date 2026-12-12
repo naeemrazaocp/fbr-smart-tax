@@ -68,3 +68,32 @@ Mark each cash or bank ledger account with `is_cash_account: true`. Set `cash_fl
 - Profit & Loss presents income and expenses using their normal credit/debit balances.
 - Balance Sheet calculates accumulated earnings from posted income and expense activity through the as-of date. A formal year-end closing/retained-earnings transfer workflow is not yet implemented.
 - Cash Flow classification is a foundational categorization method, not yet a full IAS 7 indirect-method statement or a cash-flow mapping engine.
+
+
+## Phase 1.11 — Opening Balances, Year Closing, Reversals, Audit and Exports
+
+The following controls are available under the same tenant accounting base path:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `opening-balances/` | Post one balanced opening-balance journal for a fiscal year |
+| POST | `fiscal-years/{fiscal_year_id}/close/` | Close income/expense balances to a selected retained-earnings equity account |
+| POST | `journals/{entry_id}/reverse/` | Create a new posted journal with debit/credit sides swapped |
+| GET | `audit-trail/` | Read the latest 500 accounting audit events (Owner/Admin/Accountant) |
+| GET | `trial-balance/export/?format=xlsx` | Download Trial Balance as Excel |
+| GET | `trial-balance/export/?format=pdf` | Download Trial Balance as PDF |
+
+### Opening balance controls
+Submit `fiscal_year` and at least two `lines`, each containing an account ID and exactly one positive `debit` or `credit`. The API posts a balanced journal dated on the fiscal-year start date. Only one opening-balance journal is allowed per fiscal year. Ensure the opening balances are approved and reconciled before posting.
+
+### Fiscal year closing
+Submit `retained_earnings_account` with an active, postable Equity account ID. The API refuses to close a year that contains draft journals, calculates the net balances of Income and Expense accounts, posts a closing journal dated on the fiscal-year end date, transfers the net result to retained earnings, and closes the year's accounting periods. The operation is atomic and a closed year cannot be closed again. Review the Trial Balance and Balance Sheet before running this operation. Closing treatment should be reviewed by a qualified accountant against the entity's accounting policy and applicable reporting requirements.
+
+### Journal reversal
+Submit an optional `entry_date` in `YYYY-MM-DD` format; if omitted, the server's local date is used. The reversal is a new posted journal in an open fiscal year/period, with every original debit and credit swapped. The original posted journal is retained unchanged, and the one-to-one reversal link prevents a second reversal through this API.
+
+### Audit trail
+Operational events are stored as append-only `AccountingAuditEvent` rows. The model rejects ordinary update/delete calls; application access is read-only through the audit endpoint. This is an application-level audit log, not a tamper-proof external/WORM archive. Production deployments should additionally restrict database privileges and export audit records to protected external storage.
+
+### Exports
+Trial Balance exports are tenant-scoped and use posted journals only. Excel uses numeric debit/credit cells; PDF is a printable landscape report. The exports currently include the full available posted balance and do not yet support date filters or custom report templates.
