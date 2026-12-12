@@ -24,14 +24,20 @@
 - Posted accounting entries will be immutable; corrections should use reversals, not destructive edits.
 - Keep secrets in environment variables; never commit `.env` files or production credentials.
 
-## Automated tests added
-Tenant API tests cover own-tenant access, cross-tenant denial, owner membership on tenant creation, and membership list scoping. These tests have been committed but have **not yet been executed** in a configured environment.
+## Phase 1.3 — authorization and CI
+- Added reusable `IsTenantAdmin` permission: only active tenant owners and administrators pass; accountants, staff, and viewers do not.
+- Added permission tests for owner and accountant roles.
+- Added GitHub Actions CI using MySQL 8.4 and Python 3.12. It installs backend dependencies, runs `manage.py check`, and executes tenant API tests on pushes and pull requests to `main`.
+- Added the accounts migrations package initializer. Initial migration files still need to be generated and reviewed in a configured Django environment.
+
+## Automated tests
+Tenant API tests cover own-tenant access, cross-tenant denial, owner membership on tenant creation, membership list scoping, and role permission behavior. The workflow has been committed but has **not yet been observed running**; do not treat tests as passed until GitHub Actions reports success.
 
 ## Next implementation steps
 1. Run Django checks and the tenant test suite against MySQL.
 2. Generate and review initial migrations for the custom user and tenant apps.
-3. Add registration/invitation workflow, password reset, and role-based permissions.
+3. Add registration/invitation workflow and password reset; apply `IsTenantAdmin` to tenant administration endpoints.
 4. Add tenant scoping to each future business module and test every API boundary.
-5. Add CI checks, linting, and dependency/security scanning.
+5. Extend CI with migration drift checks, linting, and dependency/security scanning after the initial migrations are generated.
 
 > This is a development scaffold, not production-ready security certification. Tenant isolation must be enforced and tested at every API and service boundary before deployment. Do not use with production data until migrations, authentication policies, security tests, backups, and deployment hardening are complete.
