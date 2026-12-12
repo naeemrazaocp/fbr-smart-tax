@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.tenants.models import Tenant
 from .models import Account, AccountGroup, AccountingPeriod, FiscalYear, JournalEntry
-from .permissions import CanManageAccounting, IsActiveAccountingMember
+from .permissions import CanManageAccounting, CanManageAccountingOrReadOnly, IsActiveAccountingMember
 from .serializers import (
     AccountGroupSerializer, AccountSerializer, AccountingPeriodSerializer,
     FiscalYearSerializer, JournalEntryCreateSerializer, JournalEntryReadSerializer,
@@ -25,7 +25,7 @@ class TenantAccountingMixin:
 
 
 class AccountGroupListCreateView(TenantAccountingMixin, generics.ListCreateAPIView):
-    permission_classes = [IsActiveAccountingMember]
+    permission_classes = [CanManageAccountingOrReadOnly]
     serializer_class = AccountGroupSerializer
 
     def get_queryset(self):
@@ -33,7 +33,7 @@ class AccountGroupListCreateView(TenantAccountingMixin, generics.ListCreateAPIVi
 
 
 class AccountListCreateView(TenantAccountingMixin, generics.ListCreateAPIView):
-    permission_classes = [IsActiveAccountingMember]
+    permission_classes = [CanManageAccountingOrReadOnly]
     serializer_class = AccountSerializer
 
     def get_queryset(self):
@@ -41,7 +41,7 @@ class AccountListCreateView(TenantAccountingMixin, generics.ListCreateAPIView):
 
 
 class FiscalYearListCreateView(TenantAccountingMixin, generics.ListCreateAPIView):
-    permission_classes = [IsActiveAccountingMember]
+    permission_classes = [CanManageAccountingOrReadOnly]
     serializer_class = FiscalYearSerializer
 
     def get_queryset(self):
@@ -49,7 +49,7 @@ class FiscalYearListCreateView(TenantAccountingMixin, generics.ListCreateAPIView
 
 
 class AccountingPeriodListCreateView(TenantAccountingMixin, generics.ListCreateAPIView):
-    permission_classes = [IsActiveAccountingMember]
+    permission_classes = [CanManageAccountingOrReadOnly]
     serializer_class = AccountingPeriodSerializer
 
     def get_queryset(self):
