@@ -54,7 +54,14 @@ All authentication routes are under `/api/v1/auth/`:
 
 For local development, password-reset emails are printed to the console. Configure SMTP environment variables before enabling password reset in a deployed environment.
 
-Tenant endpoints are under `/api/v1/tenants/`. GitHub Actions runs Django checks and automated tests on pushes and pull requests to `main`.
+Tenant endpoints are under `/api/v1/tenants/`:
+- `GET /{tenant_id}/members/` — list tenant members (Owner/Admin).
+- `POST /{tenant_id}/members/` — add an already-registered user by email with a role (Owner/Admin; only Owner can grant Admin).
+- `PATCH /{tenant_id}/members/{membership_id}/` — change a member's role or active status (Owner/Admin, with role boundaries).
+
+Member removal is implemented as deactivation to preserve membership history. The member-management API does not support creating Owner memberships or transferring ownership. Invitations for people who do not yet have an account are not included in this phase.
+
+GitHub Actions runs Django checks and automated tests on pushes and pull requests to `main`.
 
 ## Important
 This repository is at the foundation stage. Tenant isolation, authentication APIs, accounting rules, FBR integration, automated tests, and production deployment hardening are still in progress. Do not use this scaffold with production data until those controls have been implemented and tested.
