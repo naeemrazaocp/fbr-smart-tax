@@ -14,7 +14,7 @@
 ```text
 backend/
   apps/
-    accounts/       # Custom user model
+    accounts/       # User registration, email login, password reset
     tenants/        # Tenant and membership models
   config/           # Django settings and entrypoints
   manage.py
@@ -43,7 +43,18 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-API endpoints include `/api/v1/health/`, JWT token endpoints under `/api/v1/auth/`, and tenant endpoints under `/api/v1/tenants/`. See [Phase 1 documentation](docs/phase-1-foundation.md) for details. GitHub Actions runs the Django system check and tenant API tests on pushes and pull requests to `main`.
+## Authentication API
+
+All authentication routes are under `/api/v1/auth/`:
+- `POST register/` — create an account with username, email, and password.
+- `POST token/` — obtain JWT tokens using email and password.
+- `POST token/refresh/` — refresh an access token.
+- `POST password-reset/` — request a reset email; response does not disclose whether the account exists.
+- `POST password-reset/confirm/` — confirm with `uid`, `token`, and `new_password`.
+
+For local development, password-reset emails are printed to the console. Configure SMTP environment variables before enabling password reset in a deployed environment.
+
+Tenant endpoints are under `/api/v1/tenants/`. GitHub Actions runs Django checks and automated tests on pushes and pull requests to `main`.
 
 ## Important
 This repository is at the foundation stage. Tenant isolation, authentication APIs, accounting rules, FBR integration, automated tests, and production deployment hardening are still in progress. Do not use this scaffold with production data until those controls have been implemented and tested.
