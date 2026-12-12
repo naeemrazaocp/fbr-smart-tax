@@ -52,7 +52,7 @@ jobs:
       - name: Django system check
         run: python manage.py check
       - name: Generate initial migrations for CI database
-        run: python manage.py makemigrations accounts tenants
+        run: python manage.py makemigrations accounts tenants accounting
       - name: Apply migrations
         run: python manage.py migrate --noinput
       - name: Run automated tests
