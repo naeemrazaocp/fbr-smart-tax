@@ -61,12 +61,13 @@ npm install
 npm run dev
 ```
 
-Vite serves the app at `http://localhost:5173`. The default API URL is `http://127.0.0.1:8000/api/v1`. Set `VITE_API_BASE_URL` in `frontend/.env` when the backend runs at another address.
+Vite serves the app at `http://localhost:5173`. The default API URL is `http://127.0.0.1:8000/api/v1`. Set `VITE_API_BASE_URL` in `frontend/.env` when the backend runs at another address. Django's `CORS_ALLOWED_ORIGINS` defaults to `http://localhost:5173`; add the exact frontend origin to the backend `.env` if you use another host or port.
 
 ## Phase 1.7 — Team management dashboard
 
 The React dashboard currently provides:
 - Account registration and email/password sign-in.
+- Automatic access-token refresh while the refresh token remains valid; authentication data is kept in tab-scoped session storage and cleared when refresh fails.
 - Listing and switching between the signed-in user's active workspaces.
 - Creating a business workspace.
 - Listing team members and their current roles/status.
@@ -100,6 +101,6 @@ Invitation tokens are random, stored only as SHA-256 digests, expire after seven
 
 ## Verification and production readiness
 
-GitHub Actions is configured to run Django checks and backend tests. A successful CI run and a local frontend production build have **not yet been verified for this phase**. Run `npm run build` in `frontend/` and check the GitHub Actions result before treating the frontend as release-ready.
+GitHub Actions is configured to run Django checks, backend tests, and a frontend TypeScript/Vite production build. A successful CI run and a local frontend production build have **not yet been verified**. Run `npm run build` in `frontend/` and check the GitHub Actions result before treating the frontend as release-ready.
 
 This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
