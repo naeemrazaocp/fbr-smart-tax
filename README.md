@@ -135,3 +135,15 @@ The Accounting API now also exposes:
 - `GET reports/cash-flow/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` — cash movement by operating, investing, financing, and unclassified categories.
 
 Reports are tenant-scoped and use posted journal entries only. Configure cash/bank accounts with `is_cash_account=true` and assign cash-flow categories to counterpart accounts for better cash-flow classification. Mixed or untagged journal categories remain unclassified. See [Accounting Core documentation](docs/accounting-core.md) for assumptions and limitations.
+
+
+### Phase 1.11 — Accounting controls and exports
+
+The Accounting API now supports:
+- Posting one balanced opening-balance journal per fiscal year.
+- Fiscal-year closing that posts income/expense closing lines to a selected retained-earnings equity account and closes accounting periods.
+- Reversing a posted journal by creating a linked, opposite-sided posted journal; the original is never edited.
+- Tenant-scoped append-only application audit events.
+- Trial Balance downloads in Excel (`format=xlsx`) and PDF (`format=pdf`).
+
+See [Accounting Core documentation](docs/accounting-core.md) for payloads, controls, and limitations. Fiscal-year closing is an accounting-sensitive operation: review the balances and retained-earnings account before executing it. Audit events are application-level append-only records and should be exported to protected external storage for stronger tamper resistance.
