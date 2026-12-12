@@ -1,12 +1,15 @@
+from decimal import Decimal
 from django.db import transaction
+from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.tenants.models import Tenant
-from .models import Account, AccountGroup, AccountingPeriod, FiscalYear, JournalEntry
+from .models import Account, AccountGroup, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
 from .permissions import CanManageAccounting, CanManageAccountingOrReadOnly, IsActiveAccountingMember
 from .serializers import (
     AccountGroupSerializer, AccountSerializer, AccountingPeriodSerializer,
@@ -124,3 +127,61 @@ class JournalEntryDetailView(TenantAccountingMixin, APIView):
         ).exists():
             return Response({"detail": "An Owner, Administrator, or Accountant role is required."}, status=status.HTTP_403_FORBIDDEN)
         raise ValidationError("Journal entries are immutable through this endpoint. Create a correcting entry instead.")
+
+
+
+class TrialBalanceView(TenantAccountingMixin, APIView):
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        tenant = self.get_tenant()
+        start_raw = request.query_params.get("start_date")
+        end_raw = request.query_params.get("end_date")
+        start_date = parse_date(start_raw) if start_raw else None
+        end_date = parse_date(end_raw) if end_raw else None
+        if (start_raw and not start_date) or (end_raw and not end_date):
+            raise ValidationError("Dates must use YYYY-MM-DD format.")
+        if start_date and end_date and start_date > end_date:
+            raise ValidationError("start_date cannot be after end_date.")
+
+        accounts = Account.objects.filter(tenant=tenant, is_active=True).order_by("code")
+        rows = []
+        total_debit = Decimal("0.00")
+        total_credit = Decimal("0.00")
+        for account in accounts:
+            lines = JournalLine.objects.filter(
+                account=account,
+                entry__tenant=tenant,
+                entry__status=JournalEntry.Status.POSTED,
+            )
+            if start_date:
+                lines = lines.filter(entry__entry_date__gte=start_date)
+            if end_date:
+                lines = lines.filter(entry__entry_date__lte=end_date)
+            totals = lines.aggregate(debit=Sum("debit"), credit=Sum("credit"))
+            debit = totals["debit"] or Decimal("0.00")
+            credit = totals["credit"] or Decimal("0.00")
+            net = debit - credit
+            debit_normal = account.account_type in (AccountGroup.AccountType.ASSET, AccountGroup.AccountType.EXPENSE)
+            debit_balance = max(net, Decimal("0.00")) if debit_normal else max(-net, Decimal("0.00"))
+            credit_balance = max(-net, Decimal("0.00")) if debit_normal else max(net, Decimal("0.00"))
+            total_debit += debit_balance
+            total_credit += credit_balance
+            rows.append({
+                "account_id": account.id,
+                "account_code": account.code,
+                "account_name": account.name,
+                "account_type": account.account_type,
+                "debit_balance": f"{debit_balance:.2f}",
+                "credit_balance": f"{credit_balance:.2f}",
+            })
+
+        return Response({
+            "tenant_id": str(tenant.id),
+            "start_date": start_date.isoformat() if start_date else None,
+            "end_date": end_date.isoformat() if end_date else None,
+            "accounts": rows,
+            "total_debit": f"{total_debit:.2f}",
+            "total_credit": f"{total_credit:.2f}",
+            "is_balanced": total_debit == total_credit,
+        })
