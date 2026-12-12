@@ -51,7 +51,7 @@ async function api<T>(path: string, token?: string, options: RequestInit = {}): 
     return fetch(`${API_BASE}${path}`, { ...options, headers });
   };
   const storedAccess = readStoredTokens()?.access;
-  let response = await send(token || storedAccess);
+  let response = await send(storedAccess || token);
   if (response.status === 401 && (token || storedAccess) && !path.includes("/auth/token/refresh/")) {
     const refreshed = await refreshAccessToken();
     if (refreshed) response = await send(refreshed);
