@@ -43,7 +43,7 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-The API health check is available at `/api/v1/health/`.
+API endpoints include `/api/v1/health/`, JWT token endpoints under `/api/v1/auth/`, and tenant endpoints under `/api/v1/tenants/`. See [Phase 1 documentation](docs/phase-1-foundation.md) for details.
 
 ## Important
 This repository is at the foundation stage. Tenant isolation, authentication APIs, accounting rules, FBR integration, automated tests, and production deployment hardening are still in progress. Do not use this scaffold with production data until those controls have been implemented and tested.
