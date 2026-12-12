@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 type Role = "owner" | "admin" | "accountant" | "staff" | "viewer";
 type Tenant = { id: string; name: string; slug: string; legal_name?: string; tax_registration_number?: string; status: string };
@@ -105,7 +105,7 @@ function App() {
     setSelectedId("");
   }
 
-  async function handleAuth(event: React.FormEvent<HTMLFormElement>) {
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
@@ -126,7 +126,7 @@ function App() {
     finally { setBusy(false); }
   }
 
-  async function createTenant(event: React.FormEvent<HTMLFormElement>) {
+  async function createTenant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!tokens) return;
     setBusy(true); setError(""); setNotice("");
@@ -142,7 +142,7 @@ function App() {
     finally { setBusy(false); }
   }
 
-  async function sendInvitation(event: React.FormEvent<HTMLFormElement>) {
+  async function sendInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!tokens || !selected) return;
     setBusy(true); setError(""); setNotice("");
@@ -169,7 +169,7 @@ function App() {
     } catch (e) { reportError(e); }
   }
 
-  async function acceptInvitation(event: React.FormEvent<HTMLFormElement>) {
+  async function acceptInvitation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!tokens) { setError("Please sign in using the email address that received this invitation."); return; }
     setBusy(true); setError(""); setNotice("");
