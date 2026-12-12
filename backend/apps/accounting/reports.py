@@ -1,0 +1,257 @@
+from collections import defaultdict
+from decimal import Decimal
+
+from django.db.models import Sum
+from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_date
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import Account, AccountGroup, JournalEntry, JournalLine
+from .permissions import IsActiveAccountingMember
+
+
+ZERO = Decimal("0.00")
+
+
+def report_dates(request):
+    start_raw = request.query_params.get("start_date")
+    end_raw = request.query_params.get("end_date")
+    start = parse_date(start_raw) if start_raw else None
+    end = parse_date(end_raw) if end_raw else None
+    if (start_raw and not start) or (end_raw and not end):
+        raise ValidationError("Dates must use YYYY-MM-DD format.")
+    if start and end and start > end:
+        raise ValidationError("start_date cannot be after end_date.")
+    return start, end
+
+
+def posted_lines(tenant, start=None, end=None):
+    qs = JournalLine.objects.filter(
+        entry__tenant=tenant,
+        entry__status=JournalEntry.Status.POSTED,
+    ).select_related("entry", "account").order_by("entry__entry_date", "entry_id", "id")
+    if start:
+        qs = qs.filter(entry__entry_date__gte=start)
+    if end:
+        qs = qs.filter(entry__entry_date__lte=end)
+    return qs
+
+
+def account_totals(tenant, account_type=None, end=None, start=None):
+    qs = JournalLine.objects.filter(
+        entry__tenant=tenant,
+        entry__status=JournalEntry.Status.POSTED,
+    )
+    if account_type:
+        qs = qs.filter(account__account_type=account_type)
+    if start:
+        qs = qs.filter(entry__entry_date__gte=start)
+    if end:
+        qs = qs.filter(entry__entry_date__lte=end)
+    values = qs.values("account_id", "account__code", "account__name", "account__account_type").annotate(
+        debit_total=Sum("debit"), credit_total=Sum("credit")
+    ).order_by("account__code")
+    return list(values)
+
+
+class TenantReportView(APIView):
+    permission_classes = [IsActiveAccountingMember]
+
+    def get_tenant(self):
+        from django.shortcuts import get_object_or_404
+        from apps.tenants.models import Tenant
+        return get_object_or_404(Tenant, pk=self.kwargs["tenant_id"], status=Tenant.Status.ACTIVE)
+
+
+class GeneralLedgerView(TenantReportView):
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        tenant = self.get_tenant()
+        lines = posted_lines(tenant, start, end)
+        return Response({
+            "start_date": start.isoformat() if start else None,
+            "end_date": end.isoformat() if end else None,
+            "entries": [{
+                "entry_id": line.entry_id,
+                "entry_number": line.entry.entry_number,
+                "entry_date": line.entry.entry_date.isoformat(),
+                "narration": line.entry.narration,
+                "account_id": line.account_id,
+                "account_code": line.account.code,
+                "account_name": line.account.name,
+                "description": line.description,
+                "debit": f"{line.debit:.2f}",
+                "credit": f"{line.credit:.2f}",
+            } for line in lines],
+        })
+
+
+class AccountLedgerView(TenantReportView):
+    def get(self, request, tenant_id, account_id):
+        tenant = self.get_tenant()
+        account = get_object_or_404(Account, pk=account_id, tenant=tenant)
+        start, end = report_dates(request)
+        all_lines = posted_lines(tenant, end=end).filter(account=account)
+        opening = ZERO
+        if start:
+            prior = all_lines.filter(entry__entry_date__lt=start).aggregate(
+                debit=Sum("debit"), credit=Sum("credit")
+            )
+            opening = (prior["debit"] or ZERO) - (prior["credit"] or ZERO)
+            all_lines = all_lines.filter(entry__entry_date__gte=start)
+        running = opening
+        rows = []
+        for line in all_lines:
+            running += line.debit - line.credit
+            rows.append({
+                "entry_id": line.entry_id,
+                "entry_number": line.entry.entry_number,
+                "entry_date": line.entry.entry_date.isoformat(),
+                "narration": line.entry.narration,
+                "description": line.description,
+                "debit": f"{line.debit:.2f}",
+                "credit": f"{line.credit:.2f}",
+                "running_balance": f"{running:.2f}",
+            })
+        return Response({
+            "account_id": account.id,
+            "account_code": account.code,
+            "account_name": account.name,
+            "start_date": start.isoformat() if start else None,
+            "end_date": end.isoformat() if end else None,
+            "opening_balance_debit_positive": f"{opening:.2f}",
+            "closing_balance_debit_positive": f"{running:.2f}",
+            "entries": rows,
+        })
+
+
+class ProfitAndLossView(TenantReportView):
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        tenant = self.get_tenant()
+        income = account_totals(tenant, AccountGroup.AccountType.INCOME, end, start)
+        expenses = account_totals(tenant, AccountGroup.AccountType.EXPENSE, end, start)
+        income_rows = [{
+            "account_id": row["account_id"], "code": row["account__code"],
+            "name": row["account__name"],
+            "amount": f"{((row['credit_total'] or ZERO) - (row['debit_total'] or ZERO)):.2f}",
+        } for row in income]
+        expense_rows = [{
+            "account_id": row["account_id"], "code": row["account__code"],
+            "name": row["account__name"],
+            "amount": f"{((row['debit_total'] or ZERO) - (row['credit_total'] or ZERO)):.2f}",
+        } for row in expenses]
+        total_income = sum((Decimal(row["amount"]) for row in income_rows), ZERO)
+        total_expenses = sum((Decimal(row["amount"]) for row in expense_rows), ZERO)
+        return Response({
+            "start_date": start.isoformat() if start else None,
+            "end_date": end.isoformat() if end else None,
+            "income": income_rows,
+            "total_income": f"{total_income:.2f}",
+            "expenses": expense_rows,
+            "total_expenses": f"{total_expenses:.2f}",
+            "net_profit": f"{(total_income - total_expenses):.2f}",
+        })
+
+
+class BalanceSheetView(TenantReportView):
+    def get(self, request, tenant_id):
+        tenant = self.get_tenant()
+        _, end = report_dates(request)
+        if not end:
+            raise ValidationError("end_date is required for the Balance Sheet (as-of date).")
+        assets = account_totals(tenant, AccountGroup.AccountType.ASSET, end=end)
+        liabilities = account_totals(tenant, AccountGroup.AccountType.LIABILITY, end=end)
+        equity = account_totals(tenant, AccountGroup.AccountType.EQUITY, end=end)
+        income = account_totals(tenant, AccountGroup.AccountType.INCOME, end=end)
+        expenses = account_totals(tenant, AccountGroup.AccountType.EXPENSE, end=end)
+
+        def rows_for(items, normal_credit=False):
+            result = []
+            for item in items:
+                debit = item["debit_total"] or ZERO
+                credit = item["credit_total"] or ZERO
+                balance = credit - debit if normal_credit else debit - credit
+                result.append({
+                    "account_id": item["account_id"], "code": item["account__code"],
+                    "name": item["account__name"], "balance": f"{balance:.2f}",
+                })
+            return result
+
+        asset_rows = rows_for(assets)
+        liability_rows = rows_for(liabilities, True)
+        equity_rows = rows_for(equity, True)
+        accumulated_income = sum(((x["credit_total"] or ZERO) - (x["debit_total"] or ZERO) for x in income), ZERO)
+        accumulated_expenses = sum(((x["debit_total"] or ZERO) - (x["credit_total"] or ZERO) for x in expenses), ZERO)
+        current_earnings = accumulated_income - accumulated_expenses
+        total_assets = sum((Decimal(x["balance"]) for x in asset_rows), ZERO)
+        total_liabilities = sum((Decimal(x["balance"]) for x in liability_rows), ZERO)
+        total_equity = sum((Decimal(x["balance"]) for x in equity_rows), ZERO)
+        total_liabilities_equity = total_liabilities + total_equity + current_earnings
+        return Response({
+            "as_of_date": end.isoformat(),
+            "assets": asset_rows, "total_assets": f"{total_assets:.2f}",
+            "liabilities": liability_rows, "total_liabilities": f"{total_liabilities:.2f}",
+            "equity": equity_rows, "total_equity": f"{total_equity:.2f}",
+            "current_and_accumulated_earnings": f"{current_earnings:.2f}",
+            "total_liabilities_and_equity": f"{total_liabilities_equity:.2f}",
+            "is_balanced": total_assets == total_liabilities_equity,
+        })
+
+
+class CashFlowStatementView(TenantReportView):
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for the Cash Flow Statement.")
+        tenant = self.get_tenant()
+        cash_accounts = Account.objects.filter(tenant=tenant, is_active=True, is_cash_account=True)
+        cash_ids = list(cash_accounts.values_list("id", flat=True))
+        if not cash_ids:
+            raise ValidationError("Mark at least one Chart of Accounts record as a cash/bank account first.")
+
+        opening_qs = JournalLine.objects.filter(
+            entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+            account_id__in=cash_ids, entry__entry_date__lt=start,
+        ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
+        opening = (opening_qs["debit"] or ZERO) - (opening_qs["credit"] or ZERO)
+
+        grouped = defaultdict(lambda: ZERO)
+        unclassified = ZERO
+        period_entries = JournalEntry.objects.filter(
+            tenant=tenant, status=JournalEntry.Status.POSTED,
+            entry_date__gte=start, entry_date__lte=end,
+        ).prefetch_related("lines__account")
+        for entry in period_entries:
+            lines = list(entry.lines.all())
+            cash_delta = sum(((line.debit - line.credit) for line in lines if line.account_id in cash_ids), ZERO)
+            if cash_delta == ZERO:
+                continue
+            categories = {
+                line.account.cash_flow_category
+                for line in lines
+                if line.account_id not in cash_ids and line.account.cash_flow_category
+            }
+            if len(categories) == 1:
+                grouped[next(iter(categories))] += cash_delta
+            else:
+                unclassified += cash_delta
+
+        operating = grouped["operating"]
+        investing = grouped["investing"]
+        financing = grouped["financing"]
+        net_change = operating + investing + financing + unclassified
+        closing = opening + net_change
+        return Response({
+            "start_date": start.isoformat(), "end_date": end.isoformat(),
+            "opening_cash_and_bank": f"{opening:.2f}",
+            "operating_cash_flow": f"{operating:.2f}",
+            "investing_cash_flow": f"{investing:.2f}",
+            "financing_cash_flow": f"{financing:.2f}",
+            "unclassified_cash_flow": f"{unclassified:.2f}",
+            "net_change_in_cash": f"{net_change:.2f}",
+            "closing_cash_and_bank": f"{closing:.2f}",
+            "classification_note": "Cash movement is assigned when all non-cash journal lines share one cash-flow category. Mixed or untagged counterpart lines are reported as unclassified.",
+        })
