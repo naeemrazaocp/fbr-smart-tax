@@ -101,6 +101,8 @@ Invitation tokens are random, stored only as SHA-256 digests, expire after seven
 
 ## Verification and production readiness
 
+Follow [the frontend and API integration checklist](docs/frontend-integration-checklist.md) to test registration, token refresh, workspaces, team roles, and invitations locally.
+
 GitHub Actions is configured to run Django checks, backend tests, and a frontend TypeScript/Vite production build. A successful CI run and a local frontend production build have **not yet been verified**. Run `npm run build` in `frontend/` and check the GitHub Actions result before treating the frontend as release-ready.
 
 This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
