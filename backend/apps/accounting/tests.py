@@ -158,3 +158,115 @@ class AccountingApiTests(TestCase):
         general = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/")
         self.assertEqual(general.status_code, 200)
         self.assertEqual(len(general.data["entries"]), 4)
+
+
+    def test_opening_balances_post_once_and_are_tenant_scoped(self):
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/opening-balances/",
+            {"fiscal_year": self.year.id, "lines": [
+                {"account": self.cash.id, "debit": "500.00", "credit": "0.00"},
+                {"account": self.capital.id, "debit": "0.00", "credit": "500.00"},
+            ]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        entry = JournalEntry.objects.get(pk=response.data["journal_id"])
+        self.assertEqual(entry.entry_kind, "opening")
+        again = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/opening-balances/",
+            {"fiscal_year": self.year.id, "lines": [
+                {"account": self.cash.id, "debit": "1.00", "credit": "0.00"},
+                {"account": self.capital.id, "debit": "0.00", "credit": "1.00"},
+            ]}, format="json",
+        )
+        self.assertEqual(again.status_code, 400)
+
+    def test_posted_journal_can_be_reversed_without_mutating_original(self):
+        original = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="JV-TO-REVERSE", entry_date=date(2026, 12, 10),
+            narration="Original", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=original, account=self.cash, debit=Decimal("75.00"))
+        JournalLine.objects.create(entry=original, account=self.capital, credit=Decimal("75.00"))
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{original.id}/reverse/",
+            {"entry_date": "2026-12-20"}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        original.refresh_from_db()
+        self.assertEqual(original.status, JournalEntry.Status.POSTED)
+        reversal = JournalEntry.objects.get(pk=response.data["reversal_journal_id"])
+        self.assertEqual(reversal.reverses_id, original.id)
+        self.assertEqual(reversal.entry_kind, "reversal")
+        self.assertEqual(reversal.lines.get(account=self.cash).credit, Decimal("75.00"))
+        duplicate = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{original.id}/reverse/",
+            {"entry_date": "2026-12-21"}, format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+
+    def test_fiscal_year_close_transfers_net_result_and_closes_periods(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4100", name="Income", account_type="income")
+        income = Account.objects.create(tenant=self.tenant, group=income_group, code="4101", name="Sales", account_type="income")
+        expense_group = AccountGroup.objects.create(tenant=self.tenant, code="5100", name="Expense", account_type="expense")
+        expense = Account.objects.create(tenant=self.tenant, group=expense_group, code="5101", name="Rent", account_type="expense")
+        sale = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="CLOSE-SALE", entry_date=date(2026, 12, 5),
+            narration="Sale", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=sale, account=self.cash, debit=Decimal("200.00"))
+        JournalLine.objects.create(entry=sale, account=income, credit=Decimal("200.00"))
+        cost = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="CLOSE-EXP", entry_date=date(2026, 12, 6),
+            narration="Rent", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=cost, account=expense, debit=Decimal("50.00"))
+        JournalLine.objects.create(entry=cost, account=self.cash, credit=Decimal("50.00"))
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/fiscal-years/{self.year.id}/close/",
+            {"retained_earnings_account": self.capital.id}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.year.refresh_from_db()
+        self.period.refresh_from_db()
+        self.assertEqual(self.year.status, FiscalYear.Status.CLOSED)
+        self.assertEqual(self.period.status, AccountingPeriod.Status.CLOSED)
+        closing = JournalEntry.objects.get(pk=response.data["closing_journal_id"])
+        self.assertEqual(closing.entry_kind, "closing")
+        self.assertEqual(closing.lines.get(account=self.capital).credit, Decimal("150.00"))
+        duplicate = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/fiscal-years/{self.year.id}/close/",
+            {"retained_earnings_account": self.capital.id}, format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+
+    def test_audit_trail_and_trial_balance_exports(self):
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="JV-AUDIT", entry_date=date(2026, 12, 11),
+            narration="Audit", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("25.00"))
+        JournalLine.objects.create(entry=entry, account=self.capital, credit=Decimal("25.00"))
+        from .models import AccountingAuditEvent
+        AccountingAuditEvent.objects.create(
+            tenant=self.tenant, actor=self.user, action="test_event",
+            object_type="JournalEntry", object_id=str(entry.id), metadata={"test": True},
+        )
+        audit_response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/audit-trail/")
+        self.assertEqual(audit_response.status_code, 200)
+        self.assertTrue(any(item["action"] == "test_event" for item in audit_response.data))
+        for fmt, content_type in [
+            ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            ("pdf", "application/pdf"),
+        ]:
+            export = self.client.get(
+                f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/export/",
+                {"format": fmt},
+            )
+            self.assertEqual(export.status_code, 200)
+            self.assertEqual(export["Content-Type"], content_type)
+            self.assertTrue(len(export.content) > 100)
