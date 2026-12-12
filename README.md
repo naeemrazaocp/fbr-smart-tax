@@ -4,7 +4,7 @@
 
 ## Technology baseline
 - Backend: Python 3.12+ / Django 5.2 / Django REST Framework
-- Frontend: React + TypeScript (planned)
+- Frontend: React 19 + TypeScript + Vite
 - Database: MySQL 8.4 LTS
 - Background processing: Celery + Redis (planned)
 - Deployment: Docker on a cloud VPS
@@ -14,14 +14,19 @@
 ```text
 backend/
   apps/
-    accounts/       # User registration, email login, password reset
-    tenants/        # Tenant and membership models
+    accounts/       # Registration, email login, password reset
+    tenants/        # Tenants, memberships, invitations
   config/           # Django settings and entrypoints
   manage.py
   requirements.txt
+frontend/
+  src/
+    App.tsx         # Authentication and tenant team dashboard
+    styles.css      # Responsive dashboard styling
+  package.json
 docs/
   phase-1-foundation.md
-docker-compose.yml  # MySQL development service
+docker-compose.yml
 ```
 
 ## Start the database
@@ -43,29 +48,58 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-## Authentication API
+For local email testing, the console email backend prints messages in the terminal. Configure the SMTP variables in the root `.env` file to send real invitation and password-reset emails.
 
-All authentication routes are under `/api/v1/auth/`:
-- `POST register/` — create an account with username, email, and password.
+## Set up the frontend
+
+Open a second terminal:
+
+```bash
+cd frontend
+npm install
+# Optional: copy .env.example to .env and set the API URL
+npm run dev
+```
+
+Vite serves the app at `http://localhost:5173`. The default API URL is `http://127.0.0.1:8000/api/v1`. Set `VITE_API_BASE_URL` in `frontend/.env` when the backend runs at another address.
+
+## Phase 1.7 — Team management dashboard
+
+The React dashboard currently provides:
+- Account registration and email/password sign-in.
+- Listing and switching between the signed-in user's active workspaces.
+- Creating a business workspace.
+- Listing team members and their current roles/status.
+- Inviting team members by email.
+- Accepting an invitation from its email link after signing in with the invited email.
+- Updating eligible member roles and activating/deactivating memberships.
+- Viewing invitation history and status.
+
+The UI respects the current API role boundaries: only Owners can grant Administrator access; Owners and Administrators can manage team access; an Owner membership cannot be edited through the member endpoint.
+
+## API overview
+
+Authentication routes are under `/api/v1/auth/`:
+- `POST register/` — create an account.
 - `POST token/` — obtain JWT tokens using email and password.
 - `POST token/refresh/` — refresh an access token.
-- `POST password-reset/` — request a reset email; response does not disclose whether the account exists.
-- `POST password-reset/confirm/` — confirm with `uid`, `token`, and `new_password`.
+- `POST password-reset/` — request a password-reset email.
+- `POST password-reset/confirm/` — confirm a reset with `uid`, `token`, and `new_password`.
 
-For local development, password-reset emails are printed to the console. Configure SMTP environment variables before enabling password reset in a deployed environment.
-
-Tenant endpoints are under `/api/v1/tenants/`:
+Tenant routes are under `/api/v1/tenants/`:
+- `GET /` — list the current user's active tenant memberships.
+- `POST register/` — create a tenant and assign the current user as Owner.
 - `GET /{tenant_id}/members/` — list tenant members (Owner/Admin).
-- `POST /{tenant_id}/members/` — add an already-registered user by email with a role (Owner/Admin; only Owner can grant Admin).
-- `PATCH /{tenant_id}/members/{membership_id}/` — change a member's role or active status (Owner/Admin, with role boundaries).
+- `POST /{tenant_id}/members/` — add an existing registered user (Owner/Admin).
+- `PATCH /{tenant_id}/members/{membership_id}/` — update an eligible member's role or active status.
+- `GET /{tenant_id}/invitations/` — list invitation records (Owner/Admin).
+- `POST /{tenant_id}/invitations/` — send an invitation (Owner/Admin; only Owner can invite an Admin).
+- `POST /invitations/accept/` — accept an invitation while authenticated as its invited email address.
 
-Member removal is implemented as deactivation to preserve membership history. The member-management API does not support creating Owner memberships or transferring ownership. - `POST /{tenant_id}/invitations/` — send an invitation to an email address (Owner/Admin; only Owner can invite an Admin).
-- `GET /{tenant_id}/invitations/` — list invitation records for the tenant (Owner/Admin).
-- `POST /invitations/accept/` — accept an invitation while authenticated as the invited email address.
+Invitation tokens are random, stored only as SHA-256 digests, expire after seven days, and are single-use. A newly issued invitation to the same address revokes its previous pending invitation. SMTP must be configured for deployed email delivery.
 
-Invitation tokens are random, stored only as SHA-256 digests, expire after seven days, and are single-use. A newly issued invitation to the same address revokes its previous pending invitation. The invitation email link is built from `TENANT_INVITATION_FRONTEND_URL`; the frontend must provide an accept-invitation page that signs the recipient in and submits the token to the API. SMTP must be configured for deployed email delivery.
+## Verification and production readiness
 
-GitHub Actions runs Django checks and automated tests on pushes and pull requests to `main`.
+GitHub Actions is configured to run Django checks and backend tests. A successful CI run and a local frontend production build have **not yet been verified for this phase**. Run `npm run build` in `frontend/` and check the GitHub Actions result before treating the frontend as release-ready.
 
-## Important
-This repository is at the foundation stage. Tenant isolation, authentication APIs, accounting rules, FBR integration, automated tests, and production deployment hardening are still in progress. Do not use this scaffold with production data until those controls have been implemented and tested.
+This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
