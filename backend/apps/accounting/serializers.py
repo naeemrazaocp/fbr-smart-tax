@@ -17,7 +17,7 @@ class AccountGroupSerializer(serializers.ModelSerializer):
 class AccountSerializer(serializers.ModelSerializer):
     class Meta:
         model = Account
-        fields = ["id", "group", "parent", "code", "name", "account_type", "is_active", "allow_posting", "created_at"]
+        fields = ["id", "group", "parent", "code", "name", "account_type", "is_active", "allow_posting", "is_cash_account", "cash_flow_category", "created_at"]
         read_only_fields = ["id", "created_at"]
 
     def validate(self, attrs):
