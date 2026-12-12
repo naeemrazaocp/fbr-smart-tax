@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.mail import send_mail
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -151,7 +152,6 @@ class TenantInvitationListCreateView(APIView):
         if invited_user and Membership.objects.filter(tenant=tenant, user=invited_user).exists():
             return Response({"detail": "This user already has a membership in the tenant."}, status=status.HTTP_409_CONFLICT)
 
-        from django.utils import timezone
         TenantInvitation.objects.filter(
             tenant=tenant, email__iexact=email, accepted_at__isnull=True, revoked_at__isnull=True
         ).update(revoked_at=timezone.now())
