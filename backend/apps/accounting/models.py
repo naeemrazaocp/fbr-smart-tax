@@ -149,6 +149,8 @@ class JournalEntry(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_journal_entries")
     created_at = models.DateTimeField(auto_now_add=True)
     posted_at = models.DateTimeField(null=True, blank=True)
+    entry_kind = models.CharField(max_length=12, choices=[("normal", "Normal"), ("opening", "Opening Balance"), ("closing", "Year Closing"), ("reversal", "Reversal")], default="normal")
+    reverses = models.OneToOneField("self", null=True, blank=True, on_delete=models.PROTECT, related_name="reversal_entry")
 
     class Meta:
         ordering = ["-entry_date", "-id"]
@@ -184,3 +186,25 @@ class JournalLine(models.Model):
             raise ValidationError("A journal line must have a non-negative amount on one side only.")
         if self.debit == 0 and self.credit == 0:
             raise ValidationError("A journal line must contain a debit or credit amount.")
+
+
+class AccountingAuditEvent(models.Model):
+    tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT, related_name="accounting_audit_events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="accounting_audit_events")
+    action = models.CharField(max_length=60)
+    object_type = models.CharField(max_length=80)
+    object_id = models.CharField(max_length=80)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["tenant", "created_at"]), models.Index(fields=["tenant", "object_type", "object_id"])]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Accounting audit events are append-only.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Accounting audit events cannot be deleted.")
