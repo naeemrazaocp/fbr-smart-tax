@@ -174,3 +174,15 @@ The tenant-scoped Purchasing API is available under `/api/v1/tenants/{tenant_id}
 
 Purchase invoices currently use a **pre-tax subtotal**. Sales tax, input tax credits, withholding tax, supplier payments, purchase returns, and FBR e-invoicing are intentionally not included in this phase; tax treatment must be configured and verified against applicable official rules before production use. Configure Inventory Account Mapping and an active, postable liability account for each supplier before posting.
 See [Purchasing Core documentation](docs/purchasing-core.md).
+
+
+### Phase 1.17 — Customer Management & Sales Invoicing
+
+The tenant-scoped Sales API is available under `/api/v1/tenants/{tenant_id}/sales/`:
+- `GET, POST customers/` — manage customer records and their receivable control accounts.
+- `GET, POST invoices/` — create and list draft sales invoices with a selected warehouse, product quantities, unit prices, and revenue account.
+- `POST invoices/{invoice_id}/post/` — create a stock issue, calculate moving-average cost, post the COGS/Inventory journal, then post the Customer Receivable/Sales Revenue journal.
+- Posting is atomic: inventory deduction, journals, invoice status, and audit event roll back together if posting fails.
+- Only Owner, Administrator, and Accountant roles can create or post sales records; active tenant members can read them.
+
+Sales invoice totals are pre-tax in this phase. Sales tax, withholding tax, customer receipts, credit notes, sales returns, discounts, and FBR e-invoicing are future work. Configure inventory account mapping and active customer receivable/revenue accounts before posting. See [Sales Core documentation](docs/sales-core.md).
