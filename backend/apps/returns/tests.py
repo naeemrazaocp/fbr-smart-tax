@@ -113,3 +113,37 @@ class PurchaseReturnApiTests(PurchasingApiTests):
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("25.00"))
         stock = self.client.get(f"/api/v1/tenants/{self.tenant.id}/inventory/stock-on-hand/")
         self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "8.000")
+
+
+    def test_credit_note_reverses_output_tax_from_original_invoice(self):
+        from datetime import date
+        from apps.accounting.models import Account, AccountGroup
+        from apps.taxation.models import TaxAccountMapping, TaxCode, TaxRate
+        tax_group = AccountGroup.objects.create(tenant=self.tenant, code="GRTAX", name="Tax Liabilities", account_type=AccountGroup.AccountType.LIABILITY)
+        tax_account = Account.objects.create(tenant=self.tenant, group=tax_group, code="2201", name="Output Tax Payable", account_type=AccountGroup.AccountType.LIABILITY)
+        code = TaxCode.objects.create(tenant=self.tenant, code="GST-CN", name="Output GST", tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES)
+        TaxRate.objects.create(tax_code=code, rate=Decimal("18.0000"), effective_from=date(2026, 1, 1))
+        TaxAccountMapping.objects.create(tax_code=code, account=tax_account)
+        created = self.client.post(self.base + "invoices/", {
+            "customer": self.customer_id, "warehouse": self.warehouse.id,
+            "invoice_number": "SI-CN-TAX", "invoice_date": "2026-12-14",
+            "revenue_account": self.accounts["4000"].id,
+            "lines": [{"product": self.product.id, "quantity": "2.000", "unit_price": "250.0000", "tax_code": code.id}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data["tax_total"], "90.00")
+        self.assertEqual(self.client.post(self.base + f"invoices/{created.data['id']}/post/").status_code, 200)
+        invoice = SalesInvoice.objects.get(pk=created.data["id"])
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        draft = self.client.post(base + "credit-notes/", {
+            "original_invoice": invoice.id, "credit_note_number": "CN-TAX-001",
+            "credit_date": "2026-12-14", "return_account": self.accounts["4100"].id,
+            "lines": [{"invoice_line": invoice.lines.get().id, "quantity": "1.000"}],
+        }, format="json")
+        self.assertEqual(draft.status_code, 201, draft.data)
+        self.assertEqual(draft.data["tax_total"], "45.00")
+        posted = self.client.post(base + f"credit-notes/{draft.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        note = CreditNote.objects.get(pk=draft.data["id"])
+        self.assertEqual(note.journal_entry.lines.get(account=tax_account).debit, Decimal("45.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["1200"]).credit, Decimal("295.00"))
