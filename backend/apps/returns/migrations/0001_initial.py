@@ -7,7 +7,7 @@ class Migration(migrations.Migration):
     initial = True
     dependencies = [
         ("accounting", "0002_initial"),
-        ("inventory", "0002_inventory_accounting"),
+        ("inventory", "0003_stock_return_types"),
         ("purchasing", "0001_initial"),
         ("sales", "0001_initial"),
         ("tenants", "0001_initial"),
@@ -81,9 +81,4 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(model_name="purchasereturnline", constraint=models.CheckConstraint(condition=models.Q(("quantity__gt", 0)), name="ck_purchase_return_qty_positive")),
         migrations.AddConstraint(model_name="purchasereturnline", constraint=models.CheckConstraint(condition=models.Q(("line_total__gte", 0)), name="ck_purchase_return_total_nonnegative")),
         migrations.AddConstraint(model_name="purchasereturnline", constraint=models.UniqueConstraint(fields=("purchase_return", "invoice_line"), name="uq_purchase_return_invoice_line")),
-        migrations.AlterField(
-            model_name="stockmovement",
-            name="movement_type",
-            field=models.CharField(choices=[("receipt", "Receipt"), ("issue", "Issue"), ("adjustment_in", "Adjustment In"), ("adjustment_out", "Adjustment Out"), ("customer_return", "Customer Return"), ("supplier_return", "Supplier Return")], max_length=20),
-        ),
     ]
