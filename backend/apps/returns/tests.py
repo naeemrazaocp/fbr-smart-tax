@@ -1,0 +1,89 @@
+from decimal import Decimal
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.sales.tests import SalesApiTests
+from apps.purchasing.tests import PurchasingApiTests
+from apps.sales.models import SalesInvoice
+from apps.purchasing.models import PurchaseInvoice
+from apps.returns.models import CreditNote, PurchaseReturn
+
+
+class CreditNoteApiTests(SalesApiTests):
+    def test_credit_note_restores_stock_and_reduces_customer_receivable(self):
+        created = self.client.post(self.base + "invoices/", {
+            "customer": self.customer_id, "warehouse": self.warehouse.id,
+            "invoice_number": "SI-RETURN-01", "invoice_date": "2026-12-14",
+            "revenue_account": self.accounts["4000"].id,
+            "lines": [{"product": self.product.id, "quantity": "2.000", "unit_price": "250.0000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        posted = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        invoice = SalesInvoice.objects.get(pk=created.data["id"])
+        source_line = invoice.lines.get()
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        draft = self.client.post(base + "credit-notes/", {
+            "original_invoice": invoice.id, "credit_note_number": "CN-001",
+            "credit_date": "2026-12-14", "return_account": self.accounts["4100"].id,
+            "lines": [{"invoice_line": source_line.id, "quantity": "1.000"}],
+        }, format="json")
+        self.assertEqual(draft.status_code, 201, draft.data)
+        response = self.client.post(base + f"credit-notes/{draft.data['id']}/post/")
+        self.assertEqual(response.status_code, 200, response.data)
+        note = CreditNote.objects.get(pk=draft.data["id"])
+        self.assertEqual(note.status, CreditNote.Status.POSTED)
+        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["1100"]).debit, Decimal("100.00"))
+        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["5100"]).credit, Decimal("100.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["4100"]).debit, Decimal("250.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["1200"]).credit, Decimal("250.00"))
+        stock = self.client.get(self.inventory_base + "stock-on-hand/")
+        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "9.000")
+
+    def test_credit_note_cannot_return_more_than_original_invoice_quantity(self):
+        created = self.client.post(self.base + "invoices/", {
+            "customer": self.customer_id, "warehouse": self.warehouse.id,
+            "invoice_number": "SI-RETURN-02", "invoice_date": "2026-12-14",
+            "revenue_account": self.accounts["4000"].id,
+            "lines": [{"product": self.product.id, "quantity": "1.000", "unit_price": "100.0000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        invoice = SalesInvoice.objects.get(pk=created.data["id"])
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        response = self.client.post(base + "credit-notes/", {
+            "original_invoice": invoice.id, "credit_note_number": "CN-OVER",
+            "credit_date": "2026-12-14", "return_account": self.accounts["4100"].id,
+            "lines": [{"invoice_line": invoice.lines.get().id, "quantity": "2.000"}],
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+
+
+class PurchaseReturnApiTests(PurchasingApiTests):
+    def test_purchase_return_reduces_stock_and_supplier_payable(self):
+        created = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "SUP-RET-001", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "12.5000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        posted = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        invoice = PurchaseInvoice.objects.get(pk=created.data["id"])
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        draft = self.client.post(base + "purchase-returns/", {
+            "original_invoice": invoice.id, "return_number": "PR-001", "return_date": "2026-12-14",
+            "lines": [{"invoice_line": invoice.lines.get().id, "quantity": "2.000"}],
+        }, format="json")
+        self.assertEqual(draft.status_code, 201, draft.data)
+        response = self.client.post(base + f"purchase-returns/{draft.data['id']}/post/")
+        self.assertEqual(response.status_code, 200, response.data)
+        note = PurchaseReturn.objects.get(pk=draft.data["id"])
+        self.assertEqual(note.status, PurchaseReturn.Status.POSTED)
+        self.assertEqual(note.subtotal, Decimal("25.00"))
+        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["2100"]).debit, Decimal("25.00"))
+        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["1100"]).credit, Decimal("25.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("25.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("25.00"))
+        stock = self.client.get(f"/api/v1/tenants/{self.tenant.id}/inventory/stock-on-hand/")
+        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "8.000")
