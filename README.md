@@ -232,3 +232,8 @@ The tenant-scoped Taxation API is available under `/api/v1/tenants/{tenant_id}/t
 - `POST calculate/` — calculate tax for a tax code, transaction date, and taxable amount using the effective rate.
 
 Rates are tenant-configurable; no statutory Pakistan/FBR percentage is preloaded. This phase provides tax setup and calculation only: invoice posting, withholding settlement, tax-period returns, and FBR digital integration are not yet connected. Verify tax rates, exemptions, and filing treatment against current official FBR guidance before use. See [Taxation Core documentation](docs/taxation-core.md).
+
+
+### Phase 1.22 — Sales/Purchase Tax Posting and Credit-Note Reversal
+
+Sales and purchase invoice lines can optionally reference tenant-configured output/input tax codes. The selected effective rate and tax amount are stored as immutable line snapshots. Sales posting debits receivables gross and credits output tax; purchase posting debits recoverable input tax separately while keeping tax out of inventory cost. Sales credit notes reverse the original line's tax snapshot. Withholding settlement, purchase-return tax reversal, statutory tax returns, and FBR electronic invoicing remain future work. See [Sales and Purchase Tax Integration](docs/invoice-tax-integration.md).
