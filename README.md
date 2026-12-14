@@ -161,3 +161,16 @@ The initial tenant-scoped inventory foundation is available under `/api/v1/tenan
 - Tenant-scoped querysets, membership checks, and cross-tenant reference validation.
 
 Phase 1.14 adds moving weighted-average valuation: posted receipts/inward adjustments add value at entered cost, while issues/outward adjustments are costed at the current average. The stock-on-hand endpoint now includes average unit cost and inventory value. Phase 1.15 adds tenant account mapping and automatic balanced journals for receipts, issues, and stock adjustments. Stock movements link to their generated journals; journal creation is atomic with stock posting and requires an open fiscal period. Purchase/sales documents, warehouse transfers, and tax handling remain future phases. See [Inventory Core documentation](docs/inventory-core.md) for assumptions and limitations.
+
+
+### Phase 1.16 — Supplier & Purchase Management
+
+The tenant-scoped Purchasing API is available under `/api/v1/tenants/{tenant_id}/purchasing/`:
+- `GET, POST suppliers/` — manage supplier records and their liability control accounts.
+- `GET, POST invoices/` — create and list draft supplier purchase invoices with warehouse, products, quantities, unit costs, invoice date, and due date.
+- `POST invoices/{invoice_id}/post/` — receive stock, create the inventory/GRNI journal through the inventory posting workflow, then clear GRNI to the supplier payable account with a second balanced journal.
+- Posting is atomic: stock, both journals, invoice status, and audit event roll back together if any step fails.
+- Only Owner, Administrator, and Accountant roles can create or post supplier/purchase records; active tenant members can read them.
+
+Purchase invoices currently use a **pre-tax subtotal**. Sales tax, input tax credits, withholding tax, supplier payments, purchase returns, and FBR e-invoicing are intentionally not included in this phase; tax treatment must be configured and verified against applicable official rules before production use. Configure Inventory Account Mapping and an active, postable liability account for each supplier before posting.
+See [Purchasing Core documentation](docs/purchasing-core.md).
