@@ -35,6 +35,26 @@ class AccountingApiTests(TestCase):
         response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/")
         self.assertEqual(response.status_code, 403)
 
+    def test_inactive_membership_cannot_access_accounting(self):
+        membership = Membership.objects.get(tenant=self.tenant, user=self.user)
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+        response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_suspended_tenant_rejects_accounting_access(self):
+        self.tenant.status = Tenant.Status.SUSPENDED
+        self.tenant.save(update_fields=["status"])
+        response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_trial_balance_rejects_invalid_date_format(self):
+        response = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/",
+            {"start_date": "2026-13-01"},
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_balanced_journal_can_be_created_and_posted(self):
         payload = {
             "entry_number": "JV-0001", "entry_date": "2026-12-12", "narration": "Initial capital",
