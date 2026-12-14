@@ -51,9 +51,9 @@ jobs:
         run: pip install -r requirements.txt
       - name: Django system check
         run: python manage.py check
-      - name: Generate initial migrations for CI database
-        run: python manage.py makemigrations accounts tenants accounting
-      - name: Apply migrations
+      - name: Check committed migrations are in sync with models
+        run: python manage.py makemigrations --check --dry-run
+      - name: Apply committed migrations to a clean database
         run: python manage.py migrate --noinput
       - name: Grant test database privileges
         run: |
