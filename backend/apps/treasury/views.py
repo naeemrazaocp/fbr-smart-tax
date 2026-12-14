@@ -153,10 +153,10 @@ def _aging_report(tenant, as_of, invoice_model, party_field, invoice_number_fiel
     totals = {key: Decimal("0.00") for key in ["current", "1_30", "31_60", "61_90", "over_90", "total"]}
     for invoice in invoices:
         paid = payment_model.objects.filter(tenant=tenant, invoice=invoice, status="posted").aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-        adjustment_totals = adjustment_model.objects.filter(tenant=tenant, original_invoice=invoice, status="posted").aggregate(
-            subtotal=Sum("subtotal"), tax_total=Sum("tax_total")
-        )
-        credits = (adjustment_totals["subtotal"] or Decimal("0.00")) + (adjustment_totals["tax_total"] or Decimal("0.00"))
+        adjustment_queryset = adjustment_model.objects.filter(tenant=tenant, original_invoice=invoice, status="posted")
+        credits = adjustment_queryset.aggregate(total=Sum("subtotal"))["total"] or Decimal("0.00")
+        if any(field.name == "tax_total" for field in adjustment_model._meta.get_fields()):
+            credits += adjustment_queryset.aggregate(total=Sum("tax_total"))["total"] or Decimal("0.00")
         invoice_total = getattr(invoice, amount_field) + getattr(invoice, "tax_total", Decimal("0.00"))
         outstanding = (invoice_total - paid - credits).quantize(Decimal("0.01"))
         if outstanding <= 0:
