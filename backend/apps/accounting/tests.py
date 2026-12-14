@@ -263,8 +263,15 @@ class AccountingApiTests(TestCase):
         audit_response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/audit-trail/")
         self.assertEqual(audit_response.status_code, 200)
         self.assertTrue(any(item["action"] == "test_event" for item in audit_response.data))
-        from django.urls import reverse
+        from django.urls import resolve, reverse
         export_url = reverse("trial-balance-export", kwargs={"tenant_id": self.tenant.id})
+        resolved = resolve(export_url)
+        view_class = getattr(resolved.func, "view_class", None)
+        self.assertEqual(
+            getattr(view_class, "__name__", ""),
+            "TrialBalanceExportView",
+            f"Export URL resolved to {resolved.view_name} ({view_class}) instead of TrialBalanceExportView.",
+        )
         for fmt, content_type in [
             ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
             ("pdf", "application/pdf"),
@@ -272,7 +279,10 @@ class AccountingApiTests(TestCase):
             export = self.client.get(export_url, {"format": fmt})
             self.assertEqual(
                 export.status_code, 200,
-                f"{fmt} export failed at {export_url}: {getattr(export, 'data', export.content[:500])}",
+                f"{fmt} export failed at {export_url} via {resolved.view_name}; "
+                f"tenant_active={Tenant.objects.filter(pk=self.tenant.pk, status=Tenant.Status.ACTIVE).exists()}; "
+                f"membership_active= {Membership.objects.filter(tenant=self.tenant, user=self.user, is_active=True).exists()}; "
+                f"response={getattr(export, 'data', export.content[:500])}",
             )
             self.assertEqual(export["Content-Type"], content_type)
             self.assertTrue(len(export.content) > 100)
