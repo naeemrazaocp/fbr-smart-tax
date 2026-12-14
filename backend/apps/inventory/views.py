@@ -3,12 +3,12 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounting.models import AccountGroup, AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
-from apps.tenants.models import Tenant
+from apps.tenants.models import Membership, Tenant
 from .models import InventoryAccountMapping, Product, ProductCategory, StockMovement, StockMovementLine, Warehouse
 from .permissions import InventoryAccessPermission, InventorySetupPermission
 from .serializers import (
@@ -157,6 +157,13 @@ class StockMovementPostView(APIView):
 
         journal = None
         if mapping:
+            if not Membership.objects.filter(
+                tenant=tenant,
+                user=request.user,
+                is_active=True,
+                role__in=[Membership.Role.OWNER, Membership.Role.ADMIN, Membership.Role.ACCOUNTANT],
+            ).exists():
+                raise PermissionDenied("An Owner, Administrator, or Accountant role is required to post inventory journals.")
             accounts = [
                 mapping.inventory_asset_account,
                 mapping.goods_received_clearing_account,
