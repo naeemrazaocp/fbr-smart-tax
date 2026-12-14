@@ -276,7 +276,7 @@ class AccountingApiTests(TestCase):
             ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
             ("pdf", "application/pdf"),
         ]:
-            export = self.client.get(export_url, {"format": fmt})
+            export = self.client.get(export_url, {"export_format": fmt})
             self.assertEqual(
                 export.status_code, 200,
                 f"{fmt} export failed at {export_url} via {resolved.view_name}; "
