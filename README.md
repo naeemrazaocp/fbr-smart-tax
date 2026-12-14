@@ -221,3 +221,14 @@ The tenant-scoped Returns API is available under \`/api/v1/tenants/{tenant_id}/r
 - Posting is atomic and creates audit events; only Owner, Administrator, and Accountant roles can create or post returns.
 
 Returns are pre-tax and single-currency. Tax reversals, FBR digital credit-note reporting, and settlement of credit balances are future work. See [Returns Core documentation](docs/returns-core.md).
+
+
+### Phase 1.21 — Configurable Tax Management Foundation
+
+The tenant-scoped Taxation API is available under `/api/v1/tenants/{tenant_id}/taxation/`:
+- `GET, POST codes/` — define output sales tax, input sales tax, withholding payable, and withholding receivable codes.
+- `GET, POST rates/` — configure percentage rates with effective-from/effective-to dates; overlapping periods for one tax code are rejected.
+- `GET, POST account-mappings/` — map tax codes to same-tenant posting accounts with the expected asset/liability account type.
+- `POST calculate/` — calculate tax for a tax code, transaction date, and taxable amount using the effective rate.
+
+Rates are tenant-configurable; no statutory Pakistan/FBR percentage is preloaded. This phase provides tax setup and calculation only: invoice posting, withholding settlement, tax-period returns, and FBR digital integration are not yet connected. Verify tax rates, exemptions, and filing treatment against current official FBR guidance before use. See [Taxation Core documentation](docs/taxation-core.md).
