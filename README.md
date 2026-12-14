@@ -186,3 +186,16 @@ The tenant-scoped Sales API is available under `/api/v1/tenants/{tenant_id}/sale
 - Only Owner, Administrator, and Accountant roles can create or post sales records; active tenant members can read them.
 
 Sales invoice totals are pre-tax in this phase. Sales tax, withholding tax, customer receipts, credit notes, sales returns, discounts, and FBR e-invoicing are future work. Configure inventory account mapping and active customer receivable/revenue accounts before posting. See [Sales Core documentation](docs/sales-core.md).
+
+
+
+### Phase 1.18 — Cash/Bank, Customer Receipts & Supplier Payments
+
+The tenant-scoped Treasury API is available under `/api/v1/tenants/{tenant_id}/treasury/`:
+- `GET, POST cash-bank-accounts/` — map cash/bank book accounts to existing cash-designated GL asset accounts.
+- `GET, POST customer-receipts/` and `POST customer-receipts/{id}/post/` — record partial/full customer invoice receipts (Dr Cash/Bank, Cr Receivable).
+- `GET, POST supplier-payments/` and `POST supplier-payments/{id}/post/` — record partial/full supplier invoice payments (Dr Payable, Cr Cash/Bank).
+- Posting requires an open accounting period, enforces tenant scope and invoice balances, and atomically creates balanced journals and audit events.
+- Only Owner, Administrator, and Accountant roles can create or post treasury records; active tenant members can read them.
+
+This first version applies each receipt/payment to one posted invoice, uses pre-tax invoice totals, and does not yet include bank reconciliation, transfers, fees, multi-invoice allocation, or tax handling. See [Treasury Core documentation](docs/treasury-core.md).
