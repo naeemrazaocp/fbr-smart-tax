@@ -1,5 +1,7 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from datetime import date
+import csv
+import io
 from django.db import transaction
 from django.db.models import Sum, Q
 from django.shortcuts import get_object_or_404
@@ -364,3 +366,99 @@ class BankStatementReconcileView(APIView):
             "closing_balance": str(statement.closing_balance),
             "difference": "0.00",
         })
+
+
+
+class BankStatementCsvImportView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+    MAX_ROWS = 5000
+    REQUIRED_HEADERS = {"transaction_date", "description", "reference", "amount"}
+
+    @transaction.atomic
+    def post(self, request, tenant_id, statement_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        statement = get_object_or_404(
+            BankStatement.objects.select_for_update(),
+            pk=statement_id, tenant=tenant,
+        )
+        if statement.status != BankStatement.Status.OPEN:
+            raise ValidationError("CSV import is allowed only for open bank statements.")
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            raise ValidationError({"file": "Upload a CSV file using the 'file' field."})
+        if uploaded.size > self.MAX_UPLOAD_BYTES:
+            raise ValidationError({"file": "CSV file must not exceed 2 MB."})
+        if not uploaded.name.lower().endswith(".csv"):
+            raise ValidationError({"file": "Only .csv files are accepted."})
+        try:
+            content = uploaded.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise ValidationError({"file": "CSV must use UTF-8 encoding."})
+        try:
+            reader = csv.DictReader(io.StringIO(content, newline=""))
+            headers = set(reader.fieldnames or [])
+            missing = sorted(self.REQUIRED_HEADERS - headers)
+            if missing:
+                raise ValidationError({"headers": f"Missing required columns: {', '.join(missing)}."})
+            rows = list(reader)
+        except csv.Error:
+            raise ValidationError({"file": "CSV structure is invalid."})
+        if not rows:
+            raise ValidationError({"file": "CSV contains no transaction rows."})
+        if len(rows) > self.MAX_ROWS:
+            raise ValidationError({"file": f"CSV cannot contain more than {self.MAX_ROWS} rows."})
+
+        parsed = []
+        errors = []
+        seen = set()
+        for row_number, row in enumerate(rows, start=2):
+            try:
+                raw_date = (row.get("transaction_date") or "").strip()
+                raw_amount = (row.get("amount") or "").strip()
+                transaction_date = date.fromisoformat(raw_date)
+                amount = Decimal(raw_amount)
+                if not amount.is_finite() or amount == 0:
+                    raise ValueError("Amount must be a finite, non-zero number.")
+                if amount.as_tuple().exponent < -2:
+                    raise ValueError("Amount may have at most two decimal places.")
+                amount = amount.quantize(Decimal("0.01"))
+                description = (row.get("description") or "").strip()
+                reference = (row.get("reference") or "").strip()
+                if len(description) > 240 or len(reference) > 120:
+                    raise ValueError("Description or reference exceeds the allowed length.")
+                if not statement.start_date <= transaction_date <= statement.end_date:
+                    raise ValueError("Transaction date is outside the statement period.")
+            except (ValueError, InvalidOperation, TypeError):
+                errors.append({"row": row_number, "error": "Use YYYY-MM-DD date and a finite non-zero amount with at most 2 decimals; check text lengths and statement dates."})
+                continue
+            fingerprint = (transaction_date, description, reference, amount)
+            if fingerprint in seen:
+                errors.append({"row": row_number, "error": "Duplicate transaction row in this CSV."})
+                continue
+            seen.add(fingerprint)
+            if BankStatementLine.objects.filter(
+                statement=statement, transaction_date=transaction_date,
+                description=description, reference=reference, amount=amount,
+            ).exists():
+                errors.append({"row": row_number, "error": "This transaction already exists in the statement."})
+                continue
+            parsed.append(BankStatementLine(
+                statement=statement, transaction_date=transaction_date,
+                description=description, reference=reference, amount=amount,
+            ))
+
+        if errors:
+            return Response({
+                "status": "rejected",
+                "imported": 0,
+                "row_errors": errors,
+                "message": "No rows were imported. Correct the listed rows and upload the CSV again.",
+            }, status=status.HTTP_400_BAD_REQUEST)
+        BankStatementLine.objects.bulk_create(parsed)
+        return Response({
+            "status": "imported",
+            "imported": len(parsed),
+            "message": "CSV transactions imported successfully.",
+        }, status=status.HTTP_201_CREATED)
