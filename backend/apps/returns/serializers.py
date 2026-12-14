@@ -16,7 +16,7 @@ class CreditNoteCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CreditNote
-        fields = ["id", "original_invoice", "credit_note_number", "credit_date", "return_account", "subtotal", "status", "lines"]
+        fields = ["id", "original_invoice", "credit_note_number", "credit_date", "return_account", "subtotal", "tax_total", "status", "lines"]
         read_only_fields = ["id", "subtotal", "status"]
 
     def validate(self, attrs):
@@ -39,13 +39,19 @@ class CreditNoteCreateSerializer(serializers.ModelSerializer):
         lines = validated_data.pop("lines")
         note = CreditNote.objects.create(tenant=self.context["tenant"], created_by=self.context["request"].user, **validated_data)
         total = Decimal("0.00")
+        tax_total = Decimal("0.00")
         for item in lines:
             source = item["invoice_line"]
             value = (item["quantity"] * source.unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            CreditNoteLine.objects.create(credit_note=note, invoice_line=source, quantity=item["quantity"], unit_price=source.unit_price, line_total=value)
+            tax_amount = Decimal("0.00")
+            if source.tax_code_id:
+                tax_amount = (value * source.tax_rate_snapshot / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            CreditNoteLine.objects.create(credit_note=note, invoice_line=source, quantity=item["quantity"], unit_price=source.unit_price, line_total=value, tax_amount=tax_amount)
             total += value
+            tax_total += tax_amount
         note.subtotal = total
-        note.save(update_fields=["subtotal"])
+        note.tax_total = tax_total
+        note.save(update_fields=["subtotal", "tax_total"])
         return note
 
 
