@@ -262,3 +262,16 @@ The Taxation API now exposes `GET /api/v1/tenants/{tenant_id}/taxation/reports/s
 - Required date-range validation, tenant scoping, and posted-entry-only reporting.
 
 This is a GL-based management report, not a statutory FBR return or filing. Use dedicated GL accounts per tax code for reliable attribution. Shared mappings are flagged. Rates remain configurable and must be verified against current official rules. See [Tax Reports & Reconciliation](docs/tax-reports-reconciliation.md).
+
+
+
+### Phase 1.25 — Bank Reconciliation & Cash Management
+
+The Treasury API now supports manual bank-statement reconciliation:
+- Create tenant-scoped bank statements with statement opening/closing balances and book opening balance.
+- Add statement lines with positive deposits and negative withdrawals.
+- Match each statement line to one posted journal line on the selected bank GL account; exact amount, date range, tenant, and account are validated.
+- Reconcile only when all statement lines are matched, statement movement agrees to the bank closing balance, and posted GL movement agrees to that same closing balance.
+- Successful reconciliations are locked and create an accounting audit event; unmatched or out-of-balance statements remain open.
+
+CSV/OFX/MT940 imports, bank feeds, automatic fuzzy matching, fees, and adjustment journals remain future work. See [Bank Reconciliation](docs/bank-reconciliation.md).
