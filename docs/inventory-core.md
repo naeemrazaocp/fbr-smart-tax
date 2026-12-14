@@ -1,53 +1,76 @@
-# Inventory & Stock Management — Phase 1.14
+# Inventory & Stock Management — Phases 1.13–1.15
 
 The tenant-scoped inventory API is available under:
 
 `/api/v1/tenants/{tenant_id}/inventory/`
 
-## Phase 1.13 quantity operations
+## Quantity and valuation
 
 - `GET, POST categories/` — product categories.
 - `GET, POST products/` — SKU-based product master and reorder threshold.
 - `GET, POST warehouses/` — warehouse master.
 - `GET, POST movements/` — list or create draft stock movements.
 - `POST movements/{movement_id}/post/` — atomically post a draft movement.
-- `GET stock-on-hand/` — on-hand quantity and valuation by product and warehouse.
-- Optional filters: `?warehouse_id={id}` and `?product_id={id}`.
+- `GET stock-on-hand/` — on-hand quantity, moving-average unit cost, and inventory value.
+- Optional stock filters: `?warehouse_id={id}` and `?product_id={id}`.
 
 Movement types are `receipt`, `issue`, `adjustment_in`, and `adjustment_out`. Only posted movements affect stock.
 
-## Phase 1.14 moving weighted-average valuation
+Moving weighted-average cost is maintained per product and warehouse. Receipts and inward adjustments add value at the entered unit cost. Issues and outward adjustments are automatically costed at the current average; the calculated unit cost is stored on the posted movement line. Stock-on-hand returns `average_unit_cost` (4 decimals) and `inventory_value` (2 decimals).
 
-The inventory ledger now uses a **per-product, per-warehouse moving weighted-average cost**:
+The valuation sequence follows posted business-date order, then posting time. Backdated posting for a product/warehouse is rejected because it would require a valuation rebuild and journal correction workflow.
 
-- Receipts and inward adjustments add quantity at the entered unit cost.
-- Issues and outward adjustments are automatically assigned the current moving weighted-average unit cost when posted; a client-supplied cost on an outgoing line is not trusted.
-- The outgoing line's calculated unit cost is persisted for auditability and future valuation calculations.
-- The stock-on-hand response includes `average_unit_cost` (4 decimal places) and `inventory_value` (2 decimal places).
-- Inventory value is calculated from the remaining quantity and weighted-average cost. Decimal arithmetic and explicit rounding are used.
+## Automatic general-ledger integration
 
-Example response fields:
+Configure account mapping before enabling automatic accounting for a tenant:
+
+- `GET account-mapping/` — check whether mapping is configured.
+- `POST account-mapping/` — create or replace the complete mapping. Owner, Administrator, or Accountant role required.
+
+Example payload (replace IDs with accounts from the same tenant):
 
 ```json
 {
-  "quantity_on_hand": "15.000",
-  "average_unit_cost": "15.0000",
-  "inventory_value": "225.00"
+  "inventory_asset_account": 101,
+  "goods_received_clearing_account": 202,
+  "cost_of_goods_sold_account": 501,
+  "adjustment_gain_account": 401,
+  "adjustment_loss_account": 502
 }
 ```
 
-For example, receiving 10 units at 10.00 and then 10 units at 20.00 gives an average cost of 15.00. Issuing 5 units records an outgoing unit cost of 15.00 and leaves 15 units valued at 225.00.
+The mapped accounts must be active, postable, belong to the same tenant, and have these account types:
 
-## Security and controls
+| Mapping | Required account type |
+|---|---|
+| Inventory asset | Asset |
+| Goods-received clearing | Liability |
+| Cost of goods sold | Expense |
+| Inventory adjustment gain | Income |
+| Inventory adjustment loss | Expense |
 
-- All inventory data is tenant-scoped and requires active tenant membership.
-- Only authorized roles can manage master data; Staff may record movements.
-- Stock posting remains atomic and rejects issues/outward adjustments that would create negative quantity.
-- A draft movement does not affect either quantity or valuation.
-- Posted movement records are not editable through the API.
+When a mapping exists, posting a stock movement also creates a balanced, posted journal in the same database transaction. The movement response includes `journal_entry`, and the linked journal is available from the Accounting API.
 
-## Accounting integration boundary
+| Movement | Debit | Credit |
+|---|---|---|
+| Receipt | Inventory asset | Goods-received clearing |
+| Issue | Cost of goods sold | Inventory asset |
+| Inward adjustment | Inventory asset | Adjustment gain |
+| Outward adjustment | Adjustment loss | Inventory asset |
 
-This phase establishes a defensible inventory valuation basis, but **does not yet create automatic general-ledger journals**. Automatic posting requires tenant-specific account mapping (inventory asset, goods-received clearing, cost of sales, and adjustment accounts), fiscal-period validation, and a traceable one-to-one journal link. Those controls are the next accounting-integration phase; do not treat the inventory valuation endpoint as a posted general-ledger balance.
+The movement date must fall inside an open fiscal year and an open accounting period. If the mapping is configured but accounts, period, or valuation are invalid, the entire stock posting is rolled back; no partial stock or journal posting is retained.
 
-The current moving-average method assumes stock movements are posted in chronological business-date order. Backdated receipts after later issues require a controlled valuation rebuild/reversal workflow, which is not part of this phase. Before using this for statutory accounts, reconcile the inventory subledger to the general ledger and review the cost-flow policy with an accounting professional.
+For backward compatibility, tenants without an account mapping can still use quantity and valuation tracking without automatic journals. Configure the mapping before relying on the general ledger as the inventory subledger.
+
+## Audit and safeguards
+
+- A one-to-one link connects each integrated stock movement to its generated journal entry.
+- An application audit event records the source movement, journal ID, movement type, and value.
+- All mapping accounts are revalidated during posting.
+- Tenant membership, tenant status, and tenant-scoped references are checked.
+- Stock posting and journal creation run atomically.
+- Negative stock and backdated posting are rejected.
+- Draft movements do not affect stock or accounting.
+- Posted movements are immutable through the API.
+
+This implementation does not yet include supplier invoices, customer sales documents, purchase/sales returns, warehouse transfers, GST/FBR tax calculations, landed costs, FIFO valuation, or valuation rebuilds. The goods-received clearing account is a control account; matching it to supplier invoices/payables is a later purchase workflow. Reconcile inventory valuation to the general ledger before using reports for statutory filings.
