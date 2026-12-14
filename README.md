@@ -275,3 +275,8 @@ The Treasury API now supports manual bank-statement reconciliation:
 - Successful reconciliations are locked and create an accounting audit event; unmatched or out-of-balance statements remain open.
 
 CSV/OFX/MT940 imports, bank feeds, automatic fuzzy matching, fees, and adjustment journals remain future work. See [Bank Reconciliation](docs/bank-reconciliation.md).
+
+
+### Phase 1.26 — Bank Statement CSV Import
+
+Bank statements can now import UTF-8 CSV transaction rows through the Treasury API. The import validates required columns, dates, signed non-zero amounts, decimal precision, file/row limits, statement period, and duplicate transactions. Imports are all-or-nothing; invalid or duplicate rows reject the entire file. Raw CSV files are parsed in memory and not stored. See [Bank Reconciliation documentation](docs/bank-reconciliation.md).
