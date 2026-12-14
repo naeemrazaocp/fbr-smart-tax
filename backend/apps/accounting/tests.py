@@ -161,6 +161,10 @@ class AccountingApiTests(TestCase):
 
 
     def test_opening_balances_post_once_and_are_tenant_scoped(self):
+        AccountingPeriod.objects.create(
+            fiscal_year=self.year, name="January 2026",
+            start_date=date(2026, 1, 1), end_date=date(2026, 1, 31),
+        )
         response = self.client.post(
             f"/api/v1/tenants/{self.tenant.id}/accounting/opening-balances/",
             {"fiscal_year": self.year.id, "lines": [
