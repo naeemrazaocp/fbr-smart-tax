@@ -86,7 +86,10 @@ class CustomerReceiptPostView(APIView):
         journal_lines = [JournalLine(entry=None, account=cash, debit=net_cash, description=f"Net receipt from {receipt.customer.name}"[:240])]
         if receipt.withholding_tax_amount:
             code = receipt.withholding_tax_code
-            tax_account = code.account_mapping.account
+            mapping = getattr(code, "account_mapping", None)
+            if mapping is None:
+                raise ValidationError("Configure a GL account mapping for the customer withholding tax code.")
+            tax_account = mapping.account
             if code.tax_type != "withholding_receivable" or code.tenant_id != tenant.id or not code.is_active or tax_account.tenant_id != tenant.id or not tax_account.is_active or not tax_account.allow_posting or tax_account.account_type != "asset":
                 raise ValidationError("Customer withholding tax mapping must be an active, postable asset account in this tenant.")
             journal_lines.append(JournalLine(entry=None, account=tax_account, debit=receipt.withholding_tax_amount, description=f"Withholding receivable: {code.code}"[:240]))
@@ -130,7 +133,10 @@ class SupplierPaymentPostView(APIView):
                          JournalLine(entry=None, account=cash, credit=net_cash, description=f"Net payment to {payment.supplier.name}"[:240])]
         if payment.withholding_tax_amount:
             code = payment.withholding_tax_code
-            tax_account = code.account_mapping.account
+            mapping = getattr(code, "account_mapping", None)
+            if mapping is None:
+                raise ValidationError("Configure a GL account mapping for the supplier withholding tax code.")
+            tax_account = mapping.account
             if code.tax_type != "withholding_payable" or code.tenant_id != tenant.id or not code.is_active or not tax_account.is_active or not tax_account.allow_posting or tax_account.tenant_id != tenant.id or tax_account.account_type != "liability":
                 raise ValidationError("Supplier withholding tax mapping must be an active, postable liability account in this tenant.")
             journal_lines.append(JournalLine(entry=None, account=tax_account, credit=payment.withholding_tax_amount, description=f"Withholding payable: {code.code}"[:240]))
