@@ -10,6 +10,7 @@ from apps.accounting.models import AccountingAuditEvent, AccountingPeriod, Fisca
 from apps.inventory.models import StockMovement, StockMovementLine
 from apps.inventory.views import StockMovementPostView
 from apps.tenants.models import Tenant
+from apps.taxation.models import TaxAccountMapping
 from .models import SalesInvoice, Customer
 from .permissions import SalesManagePermission
 from .serializers import CustomerSerializer, SalesInvoiceCreateSerializer, SalesInvoiceReadSerializer
@@ -87,10 +88,24 @@ class SalesInvoicePostView(APIView):
             narration=f"Sales invoice {invoice.invoice_number} / {customer.name}"[:500],
             status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal",
         )
-        JournalLine.objects.bulk_create([
-            JournalLine(entry=revenue_journal, account=receivable, debit=invoice.subtotal, description=f"Receivable from {customer.name}"[:240]),
+        journal_lines = [
+            JournalLine(entry=revenue_journal, account=receivable, debit=invoice.subtotal + invoice.tax_total, description=f"Receivable from {customer.name}"[:240]),
             JournalLine(entry=revenue_journal, account=revenue, credit=invoice.subtotal, description=f"Sales revenue {invoice.invoice_number}"[:240]),
-        ])
+        ]
+        tax_by_code = {}
+        for line in lines:
+            if line.tax_code_id and line.tax_amount:
+                tax_by_code[line.tax_code_id] = tax_by_code.get(line.tax_code_id, Decimal("0.00")) + line.tax_amount
+        mappings = TaxAccountMapping.objects.filter(tax_code_id__in=tax_by_code).select_related("account", "tax_code")
+        mapped = {item.tax_code_id: item for item in mappings}
+        if set(tax_by_code) != set(mapped):
+            raise ValidationError("Every sales tax code must have an active general-ledger account mapping.")
+        for code_id, tax_amount in tax_by_code.items():
+            mapping = mapped[code_id]
+            if mapping.account.tenant_id != tenant.id or not mapping.account.is_active or not mapping.account.allow_posting:
+                raise ValidationError("A sales tax account mapping is unavailable.")
+            journal_lines.append(JournalLine(entry=revenue_journal, account=mapping.account, credit=tax_amount, description=f"Output tax {mapping.tax_code.code}"))
+        JournalLine.objects.bulk_create(journal_lines)
         invoice.status = SalesInvoice.Status.POSTED
         invoice.stock_movement = movement
         invoice.journal_entry = revenue_journal
