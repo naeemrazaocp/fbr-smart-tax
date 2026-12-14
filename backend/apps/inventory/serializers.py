@@ -156,5 +156,5 @@ class StockMovementReadSerializer(serializers.ModelSerializer):
         model = StockMovement
         fields = [
             "id", "warehouse", "warehouse_code", "warehouse_name", "movement_type",
-            "reference", "movement_date", "notes", "status", "lines", "created_at", "posted_at",
+            "reference", "movement_date", "notes", "status", "lines", "created_at", "posted_at", "journal_entry",
         ]
