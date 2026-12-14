@@ -69,7 +69,7 @@ class SalesInvoicePostView(APIView):
         if not period:
             raise ValidationError("No open accounting period covers this invoice date.")
         movement = StockMovement.objects.create(
-            tenant=tenant, warehouse_id=request.data.get("warehouse") or self._default_warehouse(tenant),
+            tenant=tenant, warehouse=invoice.warehouse,
             movement_type=StockMovement.MovementType.ISSUE, reference=f"SALE-{invoice.id}",
             movement_date=invoice.invoice_date, notes=f"Sales invoice {invoice.invoice_number}", created_by=request.user,
         )
