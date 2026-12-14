@@ -17,7 +17,7 @@ class CreditNoteCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CreditNote
         fields = ["id", "original_invoice", "credit_note_number", "credit_date", "return_account", "subtotal", "tax_total", "status", "lines"]
-        read_only_fields = ["id", "subtotal", "status"]
+        read_only_fields = ["id", "subtotal", "tax_total", "status"]
 
     def validate(self, attrs):
         tenant = self.context["tenant"]
