@@ -1,5 +1,6 @@
 from django.urls import path
 from .views import (
+    InventoryAccountMappingView,
     ProductCategoryListCreateView,
     ProductListCreateView,
     StockMovementListCreateView,
@@ -9,6 +10,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path("account-mapping/", InventoryAccountMappingView.as_view(), name="inventory-account-mapping"),
     path("categories/", ProductCategoryListCreateView.as_view(), name="inventory-categories"),
     path("products/", ProductListCreateView.as_view(), name="inventory-products"),
     path("warehouses/", WarehouseListCreateView.as_view(), name="inventory-warehouses"),
