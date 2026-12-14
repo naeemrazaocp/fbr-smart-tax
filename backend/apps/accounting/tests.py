@@ -50,8 +50,8 @@ class AccountingApiTests(TestCase):
         posted = self.client.post(f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{entry_id}/post/")
         self.assertEqual(posted.status_code, 200, posted.data)
         self.assertEqual(posted.data["status"], "posted")
-        self.assertEqual(posted.data["total_debit"], "1000.00")
-        self.assertEqual(posted.data["total_credit"], "1000.00")
+        self.assertEqual(posted.data["total_debit"], Decimal("1000.00"))
+        self.assertEqual(posted.data["total_credit"], Decimal("1000.00"))
         trial = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/")
         self.assertEqual(trial.status_code, 200)
         self.assertEqual(trial.data["total_debit"], "1000.00")
@@ -263,14 +263,16 @@ class AccountingApiTests(TestCase):
         audit_response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/audit-trail/")
         self.assertEqual(audit_response.status_code, 200)
         self.assertTrue(any(item["action"] == "test_event" for item in audit_response.data))
+        from django.urls import reverse
+        export_url = reverse("trial-balance-export", kwargs={"tenant_id": self.tenant.id})
         for fmt, content_type in [
             ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
             ("pdf", "application/pdf"),
         ]:
-            export = self.client.get(
-                f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/export/",
-                {"format": fmt},
+            export = self.client.get(export_url, {"format": fmt})
+            self.assertEqual(
+                export.status_code, 200,
+                f"{fmt} export failed at {export_url}: {getattr(export, 'data', export.content[:500])}",
             )
-            self.assertEqual(export.status_code, 200)
             self.assertEqual(export["Content-Type"], content_type)
             self.assertTrue(len(export.content) > 100)
