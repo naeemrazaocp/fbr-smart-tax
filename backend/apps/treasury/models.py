@@ -73,7 +73,7 @@ class SupplierPayment(models.Model):
     invoice = models.ForeignKey("purchasing.PurchaseInvoice", on_delete=models.PROTECT, related_name="payments")
     cash_bank_account = models.ForeignKey(CashBankAccount, on_delete=models.PROTECT, related_name="supplier_payments")
     payment_date = models.DateField()
-    amount = models.DecimalField(max_digits=18, decimal_places=2, help_text="Gross invoice balance settled, including any withholding tax.")
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
     withholding_tax_code = models.ForeignKey("taxation.TaxCode", null=True, blank=True, on_delete=models.PROTECT, related_name="supplier_payments_withholding")
     withholding_tax_rate_snapshot = models.DecimalField(max_digits=9, decimal_places=4, null=True, blank=True)
     withholding_tax_amount = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
