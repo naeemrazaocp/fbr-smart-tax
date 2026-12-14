@@ -69,6 +69,76 @@ class TreasuryApiTests(SalesApiTests):
         self.assertEqual(response.data["summary"]["current"], "150.00")
         self.assertEqual(response.data["invoices"][0]["outstanding_amount"], "150.00")
         self.assertEqual(response.data["invoices"][0]["bucket"], "current")
+    
+    def test_customer_withholding_tax_splits_net_cash_and_receivable(self):
+        from apps.taxation.models import TaxAccountMapping, TaxCode, TaxRate
+        tax_group = AccountGroup.objects.create(tenant=self.tenant, code="GWHTR", name="WHT Receivable Group", account_type=AccountGroup.AccountType.ASSET)
+        tax_account = Account.objects.create(tenant=self.tenant, group=tax_group, code="1301", name="WHT Receivable", account_type=AccountGroup.AccountType.ASSET)
+        code = TaxCode.objects.create(tenant=self.tenant, code="WHT-CUST", name="Customer Withholding", tax_type=TaxCode.TaxType.WITHHOLDING_RECEIVABLE, applies_to=TaxCode.AppliesTo.SALES)
+        TaxRate.objects.create(tax_code=code, rate=Decimal("10.0000"), effective_from=date(2026, 1, 1))
+        TaxAccountMapping.objects.create(tax_code=code, account=tax_account)
+        invoice_id = self._posted_sales_invoice("SI-WHT-CUSTOMER")
+        receipt = self.client.post(self.treasury_base + "customer-receipts/", {
+            "receipt_number": "CR-WHT-001", "customer": self.customer_id, "invoice": invoice_id,
+            "cash_bank_account": self.cash_bank_id, "receipt_date": "2026-12-14",
+            "amount": "100.00", "withholding_tax_code": code.id,
+        }, format="json")
+        self.assertEqual(receipt.status_code, 201, receipt.data)
+        self.assertEqual(receipt.data["withholding_tax_amount"], "10.00")
+        posted = self.client.post(self.treasury_base + f"customer-receipts/{receipt.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        row = CustomerReceipt.objects.get(pk=receipt.data["id"])
+        self.assertEqual(row.journal_entry.lines.get(account=self.cash_gl).debit, Decimal("90.00"))
+        self.assertEqual(row.journal_entry.lines.get(account=tax_account).debit, Decimal("10.00"))
+        self.assertEqual(row.journal_entry.lines.get(account=self.accounts["1200"]).credit, Decimal("100.00"))
+        aging = self.client.get(self.treasury_base + "reports/receivables-aging/?as_of=2026-12-14")
+        self.assertEqual(aging.status_code, 200, aging.data)
+        self.assertEqual(aging.data["invoices"][0]["paid_amount"], "100.00")
+        self.assertEqual(aging.data["invoices"][0]["outstanding_amount"], "150.00")
+
+
+class SupplierWithholdingTaxTests(__import__("apps.purchasing.tests", fromlist=["PurchasingApiTests"]).PurchasingApiTests):
+    def setUp(self):
+        super().setUp()
+        from apps.treasury.models import CashBankAccount
+        from apps.accounting.models import AccountGroup
+        from apps.accounting.models import Account
+        group = AccountGroup.objects.create(tenant=self.tenant, code="GBANKW", name="Bank Group", account_type=AccountGroup.AccountType.ASSET)
+        self.bank_gl = Account.objects.create(tenant=self.tenant, group=group, code="1001", name="Settlement Bank", account_type=AccountGroup.AccountType.ASSET, is_cash_account=True)
+        self.bank = CashBankAccount.objects.create(tenant=self.tenant, code="BANK-WHT", name="Settlement Bank", account=self.bank_gl, account_type="bank")
+        self.treasury_base = f"/api/v1/tenants/{self.tenant.id}/treasury/"
+
+    def test_supplier_withholding_tax_splits_net_bank_payment_and_liability(self):
+        from apps.taxation.models import TaxAccountMapping, TaxCode, TaxRate
+        from apps.treasury.models import SupplierPayment
+        tax_group = AccountGroup.objects.create(tenant=self.tenant, code="GWHTP", name="WHT Payable Group", account_type=AccountGroup.AccountType.LIABILITY)
+        tax_account = Account.objects.create(tenant=self.tenant, group=tax_group, code="2202", name="WHT Payable", account_type=AccountGroup.AccountType.LIABILITY)
+        code = TaxCode.objects.create(tenant=self.tenant, code="WHT-SUP", name="Supplier Withholding", tax_type=TaxCode.TaxType.WITHHOLDING_PAYABLE, applies_to=TaxCode.AppliesTo.PURCHASES)
+        TaxRate.objects.create(tax_code=code, rate=Decimal("10.0000"), effective_from=date(2026, 1, 1))
+        TaxAccountMapping.objects.create(tax_code=code, account=tax_account)
+        invoice = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "SUP-WHT-001", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "10.0000"}],
+        }, format="json")
+        self.assertEqual(invoice.status_code, 201, invoice.data)
+        self.assertEqual(self.client.post(self.base + f"invoices/{invoice.data['id']}/post/").status_code, 200)
+        payment = self.client.post(self.treasury_base + "supplier-payments/", {
+            "payment_number": "PAY-WHT-001", "supplier": self.supplier_id, "invoice": invoice.data["id"],
+            "cash_bank_account": self.bank.id, "payment_date": "2026-12-14",
+            "amount": "50.00", "withholding_tax_code": code.id,
+        }, format="json")
+        self.assertEqual(payment.status_code, 201, payment.data)
+        self.assertEqual(payment.data["withholding_tax_amount"], "5.00")
+        posted = self.client.post(self.treasury_base + f"supplier-payments/{payment.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        row = SupplierPayment.objects.get(pk=payment.data["id"])
+        self.assertEqual(row.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("50.00"))
+        self.assertEqual(row.journal_entry.lines.get(account=self.bank_gl).credit, Decimal("45.00"))
+        self.assertEqual(row.journal_entry.lines.get(account=tax_account).credit, Decimal("5.00"))
+
+
+
 
     def test_payables_aging_report_and_invalid_report_date(self):
         invalid = self.client.get(self.treasury_base + "reports/payables-aging/?as_of=not-a-date")
