@@ -41,6 +41,7 @@ class SalesInvoice(models.Model):
 
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT, related_name="sales_invoices")
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="sales_invoices")
+    warehouse = models.ForeignKey("inventory.Warehouse", on_delete=models.PROTECT, related_name="sales_invoices")
     invoice_number = models.CharField(max_length=60)
     invoice_date = models.DateField()
     due_date = models.DateField(null=True, blank=True)
@@ -61,6 +62,8 @@ class SalesInvoice(models.Model):
     def clean(self):
         if self.customer_id and self.tenant_id and self.customer.tenant_id != self.tenant_id:
             raise ValidationError({"customer": "Customer must belong to this tenant."})
+        if self.warehouse_id and self.tenant_id and self.warehouse.tenant_id != self.tenant_id:
+            raise ValidationError({"warehouse": "Warehouse must belong to this tenant."})
         if self.revenue_account_id and self.tenant_id and self.revenue_account.tenant_id != self.tenant_id:
             raise ValidationError({"revenue_account": "Revenue account must belong to this tenant."})
         if self.due_date and self.invoice_date and self.due_date < self.invoice_date:
