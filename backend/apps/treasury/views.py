@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from apps.accounting.models import AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
 from apps.tenants.models import Tenant
 from apps.sales.models import SalesInvoice
+from apps.purchasing.models import PurchaseInvoice as PurchaseInvoiceModel
 from apps.purchasing.models import PurchaseInvoice
 from .models import CashBankAccount, CustomerReceipt, SupplierPayment
 from .permissions import TreasuryManagePermission
@@ -68,12 +69,13 @@ class CustomerReceiptPostView(APIView):
         receipt = get_object_or_404(CustomerReceipt.objects.select_for_update().select_related("customer__receivable_account", "invoice", "cash_bank_account__account"), pk=receipt_id, tenant=tenant)
         if receipt.status != CustomerReceipt.Status.DRAFT:
             raise ValidationError("Only draft customer receipts can be posted.")
-        if receipt.customer_id != receipt.invoice.customer_id or receipt.invoice.status != SalesInvoice.Status.POSTED:
+        invoice = SalesInvoice.objects.select_for_update().get(pk=receipt.invoice_id, tenant=tenant)
+        if receipt.customer_id != invoice.customer_id or invoice.status != SalesInvoice.Status.POSTED:
             raise ValidationError("Receipt must reference a posted invoice for the selected customer.")
         if receipt.cash_bank_account.tenant_id != tenant.id or not receipt.cash_bank_account.is_active:
             raise ValidationError("Cash/bank account is unavailable.")
-        received = CustomerReceipt.objects.filter(invoice=receipt.invoice, status=CustomerReceipt.Status.POSTED).exclude(pk=receipt.pk).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-        if received + receipt.amount > receipt.invoice.subtotal:
+        received = CustomerReceipt.objects.filter(invoice=invoice, status=CustomerReceipt.Status.POSTED).exclude(pk=receipt.pk).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        if received + receipt.amount > invoice.subtotal:
             raise ValidationError("Receipt exceeds the remaining invoice balance.")
         account, cash = receipt.customer.receivable_account, receipt.cash_bank_account.account
         if any(not a.is_active or not a.allow_posting or a.tenant_id != tenant.id for a in [account, cash]) or not cash.is_cash_account:
@@ -101,12 +103,13 @@ class SupplierPaymentPostView(APIView):
         payment = get_object_or_404(SupplierPayment.objects.select_for_update().select_related("supplier__payable_account", "invoice", "cash_bank_account__account"), pk=payment_id, tenant=tenant)
         if payment.status != SupplierPayment.Status.DRAFT:
             raise ValidationError("Only draft supplier payments can be posted.")
-        if payment.supplier_id != payment.invoice.supplier_id or payment.invoice.status != PurchaseInvoice.Status.POSTED:
+        invoice = PurchaseInvoiceModel.objects.select_for_update().get(pk=payment.invoice_id, tenant=tenant)
+        if payment.supplier_id != invoice.supplier_id or invoice.status != PurchaseInvoiceModel.Status.POSTED:
             raise ValidationError("Payment must reference a posted invoice for the selected supplier.")
         if payment.cash_bank_account.tenant_id != tenant.id or not payment.cash_bank_account.is_active:
             raise ValidationError("Cash/bank account is unavailable.")
-        paid = SupplierPayment.objects.filter(invoice=payment.invoice, status=SupplierPayment.Status.POSTED).exclude(pk=payment.pk).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-        if paid + payment.amount > payment.invoice.subtotal:
+        paid = SupplierPayment.objects.filter(invoice=invoice, status=SupplierPayment.Status.POSTED).exclude(pk=payment.pk).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        if paid + payment.amount > invoice.subtotal:
             raise ValidationError("Payment exceeds the remaining supplier invoice balance.")
         account, cash = payment.supplier.payable_account, payment.cash_bank_account.account
         if any(not a.is_active or not a.allow_posting or a.tenant_id != tenant.id for a in [account, cash]) or not cash.is_cash_account:
