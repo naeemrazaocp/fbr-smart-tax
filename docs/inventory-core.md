@@ -65,6 +65,7 @@ For backward compatibility, tenants without an account mapping can still use qua
 ## Audit and safeguards
 
 - A one-to-one link connects each integrated stock movement to its generated journal entry.
+- When accounting mapping is enabled, only Owners, Administrators, and Accountants can post movements that generate journals; Staff can continue recording drafts but cannot trigger general-ledger postings.
 - An application audit event records the source movement, journal ID, movement type, and value.
 - All mapping accounts are revalidated during posting.
 - Tenant membership, tenant status, and tenant-scoped references are checked.
