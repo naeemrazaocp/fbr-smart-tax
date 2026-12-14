@@ -237,3 +237,16 @@ Rates are tenant-configurable; no statutory Pakistan/FBR percentage is preloaded
 ### Phase 1.22 — Sales/Purchase Tax Posting and Credit-Note Reversal
 
 Sales and purchase invoice lines can optionally reference tenant-configured output/input tax codes. The selected effective rate and tax amount are stored as immutable line snapshots. Sales posting debits receivables gross and credits output tax; purchase posting debits recoverable input tax separately while keeping tax out of inventory cost. Sales credit notes reverse the original line's tax snapshot. Withholding settlement, purchase-return tax reversal, statutory tax returns, and FBR electronic invoicing remain future work. See [Sales and Purchase Tax Integration](docs/invoice-tax-integration.md).
+
+
+### Phase 1.23 — Withholding Tax on Customer Receipts & Supplier Payments
+
+Treasury receipts and payments now accept an optional configured withholding tax code. The system snapshots the effective rate and calculated withholding amount. The receipt/payment `amount` is the gross invoice balance settled; the actual cash/bank movement is the net amount after withholding.
+
+- Customer receipt: Dr Cash/Bank (net), Dr Withholding Receivable, Cr Customer Receivable (gross).
+- Supplier payment: Dr Supplier Payable (gross), Cr Cash/Bank (net), Cr Withholding Payable.
+- Partial settlements remain supported, and invoice balance checks use gross invoice totals including invoice sales/input tax.
+- Aging reports deduct gross settlement amounts so WHT does not remain incorrectly outstanding.
+- Tax-code type, applicability, tenant, effective rate, and GL mapping are validated at creation and posting.
+
+WHT rates are not hard-coded. Certificates, statutory statements, FBR submissions, and purchase-return input-tax reversals remain future work. Review configured treatment against current FBR rules before production use. See [Withholding Tax Settlements documentation](docs/withholding-tax-settlements.md).
