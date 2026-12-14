@@ -84,37 +84,6 @@ class CreditNoteApiTests(SalesApiTests):
         }, format="json")
         self.assertEqual(response.status_code, 400)
 
-
-class PurchaseReturnApiTests(PurchasingApiTests):
-    def test_purchase_return_reduces_stock_and_supplier_payable(self):
-        created = self.client.post(self.base + "invoices/", {
-            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
-            "supplier_invoice_number": "SUP-RET-001", "invoice_date": "2026-12-14",
-            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "12.5000"}],
-        }, format="json")
-        self.assertEqual(created.status_code, 201, created.data)
-        posted = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
-        self.assertEqual(posted.status_code, 200, posted.data)
-        invoice = PurchaseInvoice.objects.get(pk=created.data["id"])
-        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
-        draft = self.client.post(base + "purchase-returns/", {
-            "original_invoice": invoice.id, "return_number": "PR-001", "return_date": "2026-12-14",
-            "lines": [{"invoice_line": invoice.lines.get().id, "quantity": "2.000"}],
-        }, format="json")
-        self.assertEqual(draft.status_code, 201, draft.data)
-        response = self.client.post(base + f"purchase-returns/{draft.data['id']}/post/")
-        self.assertEqual(response.status_code, 200, response.data)
-        note = PurchaseReturn.objects.get(pk=draft.data["id"])
-        self.assertEqual(note.status, PurchaseReturn.Status.POSTED)
-        self.assertEqual(note.subtotal, Decimal("25.00"))
-        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["2100"]).debit, Decimal("25.00"))
-        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["1100"]).credit, Decimal("25.00"))
-        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("25.00"))
-        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("25.00"))
-        stock = self.client.get(f"/api/v1/tenants/{self.tenant.id}/inventory/stock-on-hand/")
-        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "8.000")
-
-
     def test_credit_note_reverses_output_tax_from_original_invoice(self):
         from datetime import date
         from apps.accounting.models import Account, AccountGroup
@@ -147,3 +116,34 @@ class PurchaseReturnApiTests(PurchasingApiTests):
         note = CreditNote.objects.get(pk=draft.data["id"])
         self.assertEqual(note.journal_entry.lines.get(account=tax_account).debit, Decimal("45.00"))
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["1200"]).credit, Decimal("295.00"))
+
+
+
+class PurchaseReturnApiTests(PurchasingApiTests):
+    def test_purchase_return_reduces_stock_and_supplier_payable(self):
+        created = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "SUP-RET-001", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "12.5000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        posted = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        invoice = PurchaseInvoice.objects.get(pk=created.data["id"])
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        draft = self.client.post(base + "purchase-returns/", {
+            "original_invoice": invoice.id, "return_number": "PR-001", "return_date": "2026-12-14",
+            "lines": [{"invoice_line": invoice.lines.get().id, "quantity": "2.000"}],
+        }, format="json")
+        self.assertEqual(draft.status_code, 201, draft.data)
+        response = self.client.post(base + f"purchase-returns/{draft.data['id']}/post/")
+        self.assertEqual(response.status_code, 200, response.data)
+        note = PurchaseReturn.objects.get(pk=draft.data["id"])
+        self.assertEqual(note.status, PurchaseReturn.Status.POSTED)
+        self.assertEqual(note.subtotal, Decimal("25.00"))
+        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["2100"]).debit, Decimal("25.00"))
+        self.assertEqual(note.stock_movement.journal_entry.lines.get(account=self.accounts["1100"]).credit, Decimal("25.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("25.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("25.00"))
+        stock = self.client.get(f"/api/v1/tenants/{self.tenant.id}/inventory/stock-on-hand/")
+        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "8.000")
