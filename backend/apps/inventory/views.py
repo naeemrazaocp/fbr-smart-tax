@@ -1,5 +1,6 @@
 from decimal import Decimal, ROUND_HALF_UP
 
+from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -8,10 +9,12 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounting.models import AccountGroup, AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
 from apps.tenants.models import Tenant
 from .models import Product, ProductCategory, StockMovement, Warehouse
 from .permissions import InventoryAccessPermission, InventorySetupPermission
 from .serializers import (
+    InventoryAccountMappingSerializer,
     ProductCategorySerializer,
     ProductSerializer,
     StockMovementCreateSerializer,
@@ -35,6 +38,33 @@ class TenantInventoryMixin:
         context = super().get_serializer_context()
         context["tenant"] = self.get_tenant()
         return context
+
+
+class InventoryAccountMappingView(TenantInventoryMixin, APIView):
+    permission_classes = [InventorySetupPermission]
+
+    def get(self, request, tenant_id):
+        tenant = self.get_tenant()
+        mapping = InventoryAccountMapping.objects.filter(tenant=tenant).first()
+        if not mapping:
+            return Response({"is_configured": False, "mapping": None})
+        return Response({
+            "is_configured": True,
+            "mapping": InventoryAccountMappingSerializer(mapping).data,
+        })
+
+    def post(self, request, tenant_id):
+        tenant = self.get_tenant()
+        mapping = InventoryAccountMapping.objects.filter(tenant=tenant).first()
+        serializer = InventoryAccountMappingSerializer(
+            mapping, data=request.data, context={"request": request, "tenant": tenant}
+        )
+        serializer.is_valid(raise_exception=True)
+        saved = serializer.save()
+        return Response({
+            "is_configured": True,
+            "mapping": InventoryAccountMappingSerializer(saved).data,
+        }, status=status.HTTP_200_OK if mapping else status.HTTP_201_CREATED)
 
 
 class ProductCategoryListCreateView(TenantInventoryMixin, generics.ListCreateAPIView):
@@ -97,6 +127,17 @@ class StockMovementPostView(APIView):
             if not product.is_active:
                 raise ValidationError(f"Product {product.sku} is inactive.")
 
+            latest_line = StockMovementLine.objects.filter(
+                movement__tenant=tenant,
+                movement__warehouse=movement.warehouse,
+                movement__status=StockMovement.Status.POSTED,
+                product=product,
+            ).order_by("-movement__movement_date", "-movement_id").first()
+            if latest_line and movement.movement_date < latest_line.movement.movement_date:
+                raise ValidationError(
+                    f"Backdated posting is not allowed for {product.sku}; use a controlled valuation adjustment."
+                )
+
             if movement.movement_type in outgoing_types:
                 available = get_on_hand_quantity(
                     tenant=tenant, warehouse=movement.warehouse, product=product
@@ -105,15 +146,101 @@ class StockMovementPostView(APIView):
                     raise ValidationError(
                         f"Insufficient stock for {product.sku}. Available: {available}; requested: {line.quantity}."
                     )
-                # Outgoing stock is valued at the current moving weighted-average cost.
                 line.unit_cost = get_weighted_average_cost(
                     tenant=tenant, warehouse=movement.warehouse, product=product
                 )
                 line.save(update_fields=["unit_cost"])
 
+        mapping = InventoryAccountMapping.objects.filter(tenant=tenant).select_related(
+            "inventory_asset_account", "goods_received_clearing_account",
+            "cost_of_goods_sold_account", "adjustment_gain_account",
+            "adjustment_loss_account",
+        ).first()
+
+        journal = None
+        if mapping:
+            accounts = [
+                mapping.inventory_asset_account,
+                mapping.goods_received_clearing_account,
+                mapping.cost_of_goods_sold_account,
+                mapping.adjustment_gain_account,
+                mapping.adjustment_loss_account,
+            ]
+            if any(
+                account.tenant_id != tenant.id or not account.is_active or not account.allow_posting
+                for account in accounts
+            ):
+                raise ValidationError("Inventory account mapping contains an inactive, non-postable, or foreign account.")
+
+            fiscal_year = FiscalYear.objects.filter(
+                tenant=tenant,
+                start_date__lte=movement.movement_date,
+                end_date__gte=movement.movement_date,
+                status=FiscalYear.Status.OPEN,
+            ).first()
+            if not fiscal_year:
+                raise ValidationError("No open fiscal year covers this stock movement date.")
+            period = AccountingPeriod.objects.filter(
+                fiscal_year=fiscal_year,
+                start_date__lte=movement.movement_date,
+                end_date__gte=movement.movement_date,
+                status=AccountingPeriod.Status.OPEN,
+            ).first()
+            if not period:
+                raise ValidationError("No open accounting period covers this stock movement date.")
+
+            amount = sum(
+                (line.quantity * line.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                for line in lines
+            )
+            if amount <= Decimal("0.00"):
+                raise ValidationError("A non-zero inventory value is required to create the accounting journal.")
+
+            if movement.movement_type == StockMovement.MovementType.RECEIPT:
+                debit_account, credit_account = mapping.inventory_asset_account, mapping.goods_received_clearing_account
+                narration = f"Inventory receipt {movement.reference}"
+            elif movement.movement_type == StockMovement.MovementType.ISSUE:
+                debit_account, credit_account = mapping.cost_of_goods_sold_account, mapping.inventory_asset_account
+                narration = f"Inventory issue / cost of goods sold {movement.reference}"
+            elif movement.movement_type == StockMovement.MovementType.ADJUSTMENT_IN:
+                debit_account, credit_account = mapping.inventory_asset_account, mapping.adjustment_gain_account
+                narration = f"Inventory inward adjustment {movement.reference}"
+            else:
+                debit_account, credit_account = mapping.adjustment_loss_account, mapping.inventory_asset_account
+                narration = f"Inventory outward adjustment {movement.reference}"
+
+            journal = JournalEntry.objects.create(
+                tenant=tenant,
+                fiscal_year=fiscal_year,
+                period=period,
+                entry_number=f"INV-{movement.id}",
+                entry_date=movement.movement_date,
+                narration=narration[:500],
+                status=JournalEntry.Status.POSTED,
+                created_by=request.user,
+                posted_at=timezone.now(),
+                entry_kind="normal",
+            )
+            JournalLine.objects.bulk_create([
+                JournalLine(entry=journal, account=debit_account, debit=amount, description=narration[:240]),
+                JournalLine(entry=journal, account=credit_account, credit=amount, description=narration[:240]),
+            ])
+            AccountingAuditEvent.objects.create(
+                tenant=tenant,
+                actor=request.user,
+                action="inventory_movement_journal_posted",
+                object_type="StockMovement",
+                object_id=str(movement.id),
+                metadata={"journal_entry_id": journal.id, "amount": str(amount), "movement_type": movement.movement_type},
+            )
+
         movement.status = StockMovement.Status.POSTED
         movement.posted_at = timezone.now()
-        movement.save(update_fields=["status", "posted_at"])
+        if journal:
+            movement.journal_entry = journal
+            movement.save(update_fields=["status", "posted_at", "journal_entry"])
+        else:
+            movement.save(update_fields=["status", "posted_at"])
         return Response(StockMovementReadSerializer(movement).data, status=status.HTTP_200_OK)
 
 
