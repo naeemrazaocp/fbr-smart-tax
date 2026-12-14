@@ -10,7 +10,6 @@ from rest_framework.views import APIView
 from apps.accounting.models import AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
 from apps.tenants.models import Tenant
 from apps.sales.models import SalesInvoice
-from apps.purchasing.models import PurchaseInvoice as PurchaseInvoiceModel
 from apps.purchasing.models import PurchaseInvoice
 from .models import CashBankAccount, CustomerReceipt, SupplierPayment
 from .permissions import TreasuryManagePermission
@@ -103,8 +102,8 @@ class SupplierPaymentPostView(APIView):
         payment = get_object_or_404(SupplierPayment.objects.select_for_update().select_related("supplier__payable_account", "invoice", "cash_bank_account__account"), pk=payment_id, tenant=tenant)
         if payment.status != SupplierPayment.Status.DRAFT:
             raise ValidationError("Only draft supplier payments can be posted.")
-        invoice = PurchaseInvoiceModel.objects.select_for_update().get(pk=payment.invoice_id, tenant=tenant)
-        if payment.supplier_id != invoice.supplier_id or invoice.status != PurchaseInvoiceModel.Status.POSTED:
+        invoice = PurchaseInvoice.objects.select_for_update().get(pk=payment.invoice_id, tenant=tenant)
+        if payment.supplier_id != invoice.supplier_id or invoice.status != PurchaseInvoice.Status.POSTED:
             raise ValidationError("Payment must reference a posted invoice for the selected supplier.")
         if payment.cash_bank_account.tenant_id != tenant.id or not payment.cash_bank_account.is_active:
             raise ValidationError("Cash/bank account is unavailable.")
