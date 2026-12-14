@@ -250,3 +250,15 @@ Treasury receipts and payments now accept an optional configured withholding tax
 - Tax-code type, applicability, tenant, effective rate, and GL mapping are validated at creation and posting.
 
 WHT rates are not hard-coded. Certificates, statutory statements, FBR submissions, and purchase-return input-tax reversals remain future work. Review configured treatment against current FBR rules before production use. See [Withholding Tax Settlements documentation](docs/withholding-tax-settlements.md).
+
+
+
+### Phase 1.24 — Tax Reports & Reconciliation
+
+The Taxation API now exposes `GET /api/v1/tenants/{tenant_id}/taxation/reports/summary/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`:
+- Output and input sales-tax activity, net sales-tax payable position, and withholding payable/receivable positions.
+- Tax-code summary with debit/credit activity and general-ledger reconciliation.
+- Transaction register sourced from posted journal lines, including invoice tax postings, sales credit-note reversals, and withholding settlement journals.
+- Required date-range validation, tenant scoping, and posted-entry-only reporting.
+
+This is a GL-based management report, not a statutory FBR return or filing. Use dedicated GL accounts per tax code for reliable attribution. Shared mappings are flagged. Rates remain configurable and must be verified against current official rules. See [Tax Reports & Reconciliation](docs/tax-reports-reconciliation.md).
