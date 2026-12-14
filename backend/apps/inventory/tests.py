@@ -213,6 +213,29 @@ class InventoryApiTests(TestCase):
         stock_movement = StockMovement.objects.get(pk=issue.data["id"])
         self.assertEqual(stock_movement.journal_entry_id, issue_journal.id)
 
+        inward = self.create_movement(
+            "ADJ-IN-GL", StockMovement.MovementType.ADJUSTMENT_IN, "2.000", unit_cost="8.0000"
+        )
+        self.assertEqual(inward.status_code, 201, inward.data)
+        inward_posted = self.client.post(self.base + f"movements/{inward.data['id']}/post/")
+        self.assertEqual(inward_posted.status_code, 200, inward_posted.data)
+        inward_journal = JournalEntry.objects.get(pk=inward_posted.data["journal_entry"])
+        self.assertEqual(inward_journal.lines.get(account=accounts["1100"]).debit, Decimal("16.00"))
+        self.assertEqual(inward_journal.lines.get(account=accounts["4100"]).credit, Decimal("16.00"))
+
+        outward = self.create_movement(
+            "ADJ-OUT-GL", StockMovement.MovementType.ADJUSTMENT_OUT, "1.000", unit_cost="0.0000"
+        )
+        self.assertEqual(outward.status_code, 201, outward.data)
+        outward_posted = self.client.post(self.base + f"movements/{outward.data['id']}/post/")
+        self.assertEqual(outward_posted.status_code, 200, outward_posted.data)
+        outward_journal = JournalEntry.objects.get(pk=outward_posted.data["journal_entry"])
+        self.assertEqual(outward_journal.lines.get(account=accounts["5200"]).debit, Decimal("9.50"))
+        self.assertEqual(outward_journal.lines.get(account=accounts["1100"]).credit, Decimal("9.50"))
+        self.assertEqual(
+            AccountingAuditEvent.objects.filter(action="inventory_movement_journal_posted").count(), 4
+        )
+
     def test_inventory_account_mapping_rejects_cross_tenant_accounts(self):
         other_group = AccountGroup.objects.create(
             tenant=self.other_tenant, code="OA", name="Other Assets", account_type=AccountGroup.AccountType.ASSET
