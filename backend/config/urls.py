@@ -16,4 +16,5 @@ urlpatterns = [
     path("api/v1/tenants/<uuid:tenant_id>/inventory/", include("apps.inventory.urls")),
     path("api/v1/tenants/<uuid:tenant_id>/purchasing/", include("apps.purchasing.urls")),
     path("api/v1/tenants/<uuid:tenant_id>/sales/", include("apps.sales.urls")),
+    path("api/v1/tenants/<uuid:tenant_id>/treasury/", include("apps.treasury.urls")),
 ]
