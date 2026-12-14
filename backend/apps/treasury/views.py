@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import date
 from django.db import transaction
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
@@ -125,3 +126,67 @@ class SupplierPaymentPostView(APIView):
         payment.save(update_fields=["status", "journal_entry", "posted_at"])
         AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="supplier_payment_posted", object_type="SupplierPayment", object_id=str(payment.id), metadata={"invoice_id": payment.invoice_id, "journal_entry_id": journal.id, "amount": str(payment.amount)})
         return Response(SupplierPaymentSerializer(payment).data, status=status.HTTP_200_OK)
+
+
+def _aging_report(tenant, as_of, invoice_model, party_field, invoice_number_field, date_field, due_field, amount_field, payment_model):
+    invoices = invoice_model.objects.filter(tenant=tenant, status="posted").select_related(party_field).order_by(due_field, date_field, "id")
+    rows = []
+    totals = {key: Decimal("0.00") for key in ["current", "1_30", "31_60", "61_90", "over_90", "total"]}
+    for invoice in invoices:
+        paid = payment_model.objects.filter(tenant=tenant, invoice=invoice, status="posted").aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        invoice_total = getattr(invoice, amount_field)
+        outstanding = (invoice_total - paid).quantize(Decimal("0.01"))
+        if outstanding <= 0:
+            continue
+        due_date = getattr(invoice, due_field) or getattr(invoice, date_field)
+        age_days = (as_of - due_date).days
+        bucket = "current" if age_days <= 0 else "1_30" if age_days <= 30 else "31_60" if age_days <= 60 else "61_90" if age_days <= 90 else "over_90"
+        totals[bucket] += outstanding
+        totals["total"] += outstanding
+        party = getattr(invoice, party_field)
+        rows.append({
+            "invoice_id": invoice.id,
+            "invoice_number": getattr(invoice, invoice_number_field),
+            "party_name": party.name,
+            "invoice_date": getattr(invoice, date_field).isoformat(),
+            "due_date": due_date.isoformat(),
+            "age_days": age_days,
+            "bucket": bucket,
+            "invoice_total": str(invoice_total),
+            "paid_amount": str(paid),
+            "outstanding_amount": str(outstanding),
+        })
+    return {
+        "as_of": as_of.isoformat(),
+        "currency_note": "Amounts use the tenant base currency; multi-currency is not yet enabled.",
+        "summary": {key: str(value.quantize(Decimal("0.01"))) for key, value in totals.items()},
+        "invoices": rows,
+    }
+
+
+def _report_date(request):
+    raw = request.query_params.get("as_of")
+    if not raw:
+        return timezone.localdate()
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        raise ValidationError({"as_of": "Use a valid date in YYYY-MM-DD format."})
+
+
+class ReceivablesAgingView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    def get(self, request, tenant_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        result = _aging_report(tenant, _report_date(request), SalesInvoice, "customer", "invoice_number", "invoice_date", "due_date", "subtotal", CustomerReceipt)
+        return Response(result)
+
+
+class PayablesAgingView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    def get(self, request, tenant_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        result = _aging_report(tenant, _report_date(request), PurchaseInvoice, "supplier", "supplier_invoice_number", "invoice_date", "due_date", "subtotal", SupplierPayment)
+        return Response(result)
