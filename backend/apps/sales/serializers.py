@@ -2,7 +2,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from rest_framework import serializers
 from apps.accounting.models import Account
-from apps.inventory.models import Product
+from apps.inventory.models import Product, Warehouse
 from .models import Customer, SalesInvoice, SalesInvoiceLine
 
 
@@ -38,14 +38,16 @@ class SalesInvoiceCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SalesInvoice
-        fields = ["id", "customer", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "subtotal", "status", "lines", "created_at"]
+        fields = ["id", "customer", "warehouse", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "subtotal", "status", "lines", "created_at"]
         read_only_fields = ["id", "subtotal", "status", "created_at"]
 
     def validate(self, attrs):
         tenant = self.context["tenant"]
-        customer, revenue = attrs["customer"], attrs["revenue_account"]
+        customer, warehouse, revenue = attrs["customer"], attrs["warehouse"], attrs["revenue_account"]
         if customer.tenant_id != tenant.id or not customer.is_active:
             raise serializers.ValidationError({"customer": "Choose an active customer belonging to this tenant."})
+        if warehouse.tenant_id != tenant.id or not warehouse.is_active:
+            raise serializers.ValidationError({"warehouse": "Choose an active warehouse belonging to this tenant."})
         if revenue.tenant_id != tenant.id or revenue.account_type != "income" or not revenue.is_active or not revenue.allow_posting:
             raise serializers.ValidationError({"revenue_account": "Choose an active, postable income account belonging to this tenant."})
         product_ids = [line["product"].id for line in attrs["lines"]]
@@ -87,4 +89,4 @@ class SalesInvoiceReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SalesInvoice
-        fields = ["id", "customer", "customer_name", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "revenue_account_name", "subtotal", "status", "stock_movement", "journal_entry", "lines", "created_at", "posted_at"]
+        fields = ["id", "customer", "customer_name", "warehouse", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "revenue_account_name", "subtotal", "status", "stock_movement", "journal_entry", "lines", "created_at", "posted_at"]
