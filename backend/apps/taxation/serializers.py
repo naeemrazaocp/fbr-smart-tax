@@ -1,4 +1,5 @@
 from decimal import Decimal, ROUND_HALF_UP
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from apps.accounting.models import Account
 from .models import TaxAccountMapping, TaxCode, TaxRate
@@ -12,7 +13,10 @@ class TaxCodeSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         obj = TaxCode(tenant=self.context["tenant"], **validated_data)
-        obj.full_clean()
+        try:
+            obj.full_clean()
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict if hasattr(exc, "message_dict") else exc.messages)
         obj.save()
         return obj
 
