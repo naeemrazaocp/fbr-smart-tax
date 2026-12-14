@@ -52,7 +52,7 @@ def _check_return_quantities(lines, model, relation_name, source_field, source_q
             **{f"{relation_name}__{source_field}": getattr(line, source_field)},
             **{f"{relation_name}__status": "posted"},
         ).aggregate(total=Sum("quantity"))["total"] or Decimal("0.000")
-        if already + line.quantity > getattr(line, source_quantity):
+        if already + line.quantity > getattr(getattr(line, source_field), source_quantity):
             raise ValidationError(f"Return quantity exceeds the unreturned quantity for source line {getattr(line, source_field).id}.")
 
 
