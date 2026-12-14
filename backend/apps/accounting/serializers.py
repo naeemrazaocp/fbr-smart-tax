@@ -133,7 +133,8 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = JournalEntry
-        fields = ["entry_number", "entry_date", "narration", "fiscal_year", "period", "lines"]
+        fields = ["id", "entry_number", "entry_date", "narration", "fiscal_year", "period", "lines"]
+        read_only_fields = ["id"]
 
     def validate(self, attrs):
         tenant = self.context["tenant"]
