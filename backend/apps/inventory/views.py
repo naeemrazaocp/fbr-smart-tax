@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.tenants.models import Tenant
 from .models import Product, ProductCategory, StockMovement, StockMovementLine, Warehouse
-from .permissions import InventoryAccessPermission
+from .permissions import InventoryAccessPermission, InventorySetupPermission
 from .serializers import (
     ProductCategorySerializer,
     ProductSerializer,
@@ -31,6 +31,7 @@ class TenantInventoryMixin:
 
 
 class ProductCategoryListCreateView(TenantInventoryMixin, generics.ListCreateAPIView):
+    permission_classes = [InventorySetupPermission]
     serializer_class = ProductCategorySerializer
 
     def get_queryset(self):
@@ -38,6 +39,7 @@ class ProductCategoryListCreateView(TenantInventoryMixin, generics.ListCreateAPI
 
 
 class ProductListCreateView(TenantInventoryMixin, generics.ListCreateAPIView):
+    permission_classes = [InventorySetupPermission]
     serializer_class = ProductSerializer
 
     def get_queryset(self):
@@ -45,6 +47,7 @@ class ProductListCreateView(TenantInventoryMixin, generics.ListCreateAPIView):
 
 
 class WarehouseListCreateView(TenantInventoryMixin, generics.ListCreateAPIView):
+    permission_classes = [InventorySetupPermission]
     serializer_class = WarehouseSerializer
 
     def get_queryset(self):
