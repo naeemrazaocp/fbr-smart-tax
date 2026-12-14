@@ -1,0 +1,153 @@
+from decimal import Decimal, ROUND_HALF_UP
+from django.db import transaction
+from django.db.models import Sum
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounting.models import AccountingAuditEvent, JournalEntry, JournalLine
+from apps.inventory.models import StockMovement, StockMovementLine
+from apps.inventory.views import StockMovementPostView
+from apps.sales.models import SalesInvoice, SalesInvoiceLine
+from apps.purchasing.models import PurchaseInvoice, PurchaseInvoiceLine
+from apps.tenants.models import Tenant
+from apps.treasury.views import get_open_period
+from apps.sales.permissions import SalesManagePermission
+from .models import CreditNote, CreditNoteLine, PurchaseReturn, PurchaseReturnLine
+from .serializers import CreditNoteCreateSerializer, PurchaseReturnCreateSerializer
+
+
+class TenantReturnsMixin:
+    permission_classes = [SalesManagePermission]
+
+    def get_tenant(self):
+        return get_object_or_404(Tenant, pk=self.kwargs["tenant_id"], status=Tenant.Status.ACTIVE)
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["tenant"] = self.get_tenant()
+        return context
+
+
+class CreditNoteListCreateView(TenantReturnsMixin, generics.ListCreateAPIView):
+    serializer_class = CreditNoteCreateSerializer
+
+    def get_queryset(self):
+        return CreditNote.objects.filter(tenant=self.get_tenant()).select_related("original_invoice", "return_account").prefetch_related("lines")
+
+
+class PurchaseReturnListCreateView(TenantReturnsMixin, generics.ListCreateAPIView):
+    serializer_class = PurchaseReturnCreateSerializer
+
+    def get_queryset(self):
+        return PurchaseReturn.objects.filter(tenant=self.get_tenant()).select_related("original_invoice").prefetch_related("lines")
+
+
+def _check_return_quantities(lines, model, relation_name, source_field, source_quantity):
+    for line in lines:
+        already = model.objects.filter(
+            **{f"{relation_name}__{source_field}": getattr(line, source_field)},
+            **{f"{relation_name}__status": "posted"},
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0.000")
+        if already + line.quantity > getattr(line, source_quantity):
+            raise ValidationError(f"Return quantity exceeds the unreturned quantity for source line {getattr(line, source_field).id}.")
+
+
+class CreditNotePostView(APIView):
+    permission_classes = [SalesManagePermission]
+
+    @transaction.atomic
+    def post(self, request, tenant_id, note_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        note = get_object_or_404(CreditNote.objects.select_for_update().select_related("original_invoice__customer", "original_invoice__warehouse", "return_account"), pk=note_id, tenant=tenant)
+        if note.status != CreditNote.Status.DRAFT:
+            raise ValidationError("Only draft credit notes can be posted.")
+        invoice = SalesInvoice.objects.select_for_update().get(pk=note.original_invoice_id, tenant=tenant)
+        if invoice.status != SalesInvoice.Status.POSTED:
+            raise ValidationError("The original sales invoice must be posted.")
+        lines = list(note.lines.select_related("invoice_line__product").all())
+        if not lines:
+            raise ValidationError("A credit note requires at least one line.")
+        _check_return_quantities(lines, CreditNoteLine, "credit_note", "invoice_line", "quantity")
+        movement = StockMovement.objects.create(
+            tenant=tenant, warehouse=invoice.warehouse, movement_type=StockMovement.MovementType.CUSTOMER_RETURN,
+            reference=f"CRN-{note.id}", movement_date=note.credit_date, notes=f"Sales return {note.credit_note_number}", created_by=request.user,
+        )
+        original_costs = {row.product_id: row.unit_cost for row in invoice.stock_movement.lines.select_related("product").all()}
+        StockMovementLine.objects.bulk_create([
+            StockMovementLine(movement=movement, product=line.invoice_line.product, quantity=line.quantity,
+                unit_cost=original_costs[line.invoice_line.product_id], description=f"Customer return {note.credit_note_number}")
+            for line in lines
+        ])
+        posted = StockMovementPostView().post(request, tenant_id, movement.id)
+        if posted.status_code != status.HTTP_200_OK:
+            raise ValidationError("Could not post returned stock.")
+        movement.refresh_from_db()
+        year, period = get_open_period(tenant, note.credit_date)
+        receivable = invoice.customer.receivable_account
+        account = note.return_account
+        if any(a.tenant_id != tenant.id or not a.is_active or not a.allow_posting for a in [receivable, account]):
+            raise ValidationError("Receivable or sales return account is unavailable.")
+        journal = JournalEntry.objects.create(tenant=tenant, fiscal_year=year, period=period, entry_number=f"CRN-{note.id}", entry_date=note.credit_date, narration=f"Sales credit note {note.credit_note_number}"[:500], status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal")
+        JournalLine.objects.bulk_create([
+            JournalLine(entry=journal, account=account, debit=note.subtotal, description=f"Sales return {note.credit_note_number}"),
+            JournalLine(entry=journal, account=receivable, credit=note.subtotal, description=f"Credit customer {invoice.customer.name}"[:240]),
+        ])
+        note.status = CreditNote.Status.POSTED
+        note.stock_movement = movement
+        note.journal_entry = journal
+        note.posted_at = timezone.now()
+        note.save(update_fields=["status", "stock_movement", "journal_entry", "posted_at"])
+        AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="sales_credit_note_posted", object_type="CreditNote", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(note.subtotal)})
+        return Response({"id": note.id, "credit_note_number": note.credit_note_number, "status": note.status, "subtotal": str(note.subtotal), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
+
+
+class PurchaseReturnPostView(APIView):
+    permission_classes = [SalesManagePermission]
+
+    @transaction.atomic
+    def post(self, request, tenant_id, return_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        note = get_object_or_404(PurchaseReturn.objects.select_for_update().select_related("original_invoice__supplier", "original_invoice__warehouse"), pk=return_id, tenant=tenant)
+        if note.status != PurchaseReturn.Status.DRAFT:
+            raise ValidationError("Only draft purchase returns can be posted.")
+        invoice = PurchaseInvoice.objects.select_for_update().get(pk=note.original_invoice_id, tenant=tenant)
+        if invoice.status != PurchaseInvoice.Status.POSTED:
+            raise ValidationError("The original purchase invoice must be posted.")
+        lines = list(note.lines.select_related("invoice_line__product").all())
+        if not lines:
+            raise ValidationError("A purchase return requires at least one line.")
+        _check_return_quantities(lines, PurchaseReturnLine, "purchase_return", "invoice_line", "quantity")
+        movement = StockMovement.objects.create(
+            tenant=tenant, warehouse=invoice.warehouse, movement_type=StockMovement.MovementType.SUPPLIER_RETURN,
+            reference=f"PRN-{note.id}", movement_date=note.return_date, notes=f"Purchase return {note.return_number}", created_by=request.user,
+        )
+        StockMovementLine.objects.bulk_create([
+            StockMovementLine(movement=movement, product=line.invoice_line.product, quantity=line.quantity,
+                unit_cost=line.unit_cost, description=f"Supplier return {note.return_number}")
+            for line in lines
+        ])
+        posted = StockMovementPostView().post(request, tenant_id, movement.id)
+        if posted.status_code != status.HTTP_200_OK:
+            raise ValidationError("Could not post returned stock.")
+        movement.refresh_from_db()
+        cost_value = sum((row.quantity * row.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) for row in movement.lines.all())
+        year, period = get_open_period(tenant, note.return_date)
+        payable = invoice.supplier.payable_account
+        clearing = invoice.stock_movement.journal_entry.lines.filter(credit__gt=0).first().account
+        journal = JournalEntry.objects.create(tenant=tenant, fiscal_year=year, period=period, entry_number=f"PRN-{note.id}", entry_date=note.return_date, narration=f"Purchase return {note.return_number}"[:500], status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal")
+        JournalLine.objects.bulk_create([
+            JournalLine(entry=journal, account=payable, debit=cost_value, description=f"Reduce supplier payable {invoice.supplier.name}"[:240]),
+            JournalLine(entry=journal, account=clearing, credit=cost_value, description=f"Supplier return {note.return_number}"),
+        ])
+        note.subtotal = cost_value
+        note.status = PurchaseReturn.Status.POSTED
+        note.stock_movement = movement
+        note.journal_entry = journal
+        note.posted_at = timezone.now()
+        note.save(update_fields=["subtotal", "status", "stock_movement", "journal_entry", "posted_at"])
+        AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="purchase_return_posted", object_type="PurchaseReturn", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(cost_value)})
+        return Response({"id": note.id, "return_number": note.return_number, "status": note.status, "subtotal": str(note.subtotal), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
