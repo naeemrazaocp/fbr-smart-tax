@@ -91,6 +91,8 @@ class StockMovement(models.Model):
         ISSUE = "issue", "Issue"
         ADJUSTMENT_IN = "adjustment_in", "Adjustment In"
         ADJUSTMENT_OUT = "adjustment_out", "Adjustment Out"
+        CUSTOMER_RETURN = "customer_return", "Customer Return"
+        SUPPLIER_RETURN = "supplier_return", "Supplier Return"
 
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
