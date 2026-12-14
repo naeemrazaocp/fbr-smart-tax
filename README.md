@@ -144,6 +144,6 @@ The Accounting API now supports:
 - Fiscal-year closing that posts income/expense closing lines to a selected retained-earnings equity account and closes accounting periods.
 - Reversing a posted journal by creating a linked, opposite-sided posted journal; the original is never edited.
 - Tenant-scoped append-only application audit events.
-- Trial Balance downloads in Excel (`format=xlsx`) and PDF (`format=pdf`).
+- Trial Balance downloads in Excel (`export_format=xlsx`) and PDF (`export_format=pdf`).
 
 See [Accounting Core documentation](docs/accounting-core.md) for payloads, controls, and limitations. Fiscal-year closing is an accounting-sensitive operation: review the balances and retained-earnings account before executing it. Audit events are application-level append-only records and should be exported to protected external storage for stronger tamper resistance.
