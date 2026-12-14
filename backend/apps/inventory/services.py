@@ -39,7 +39,7 @@ def get_weighted_average_cost(*, tenant, warehouse, product):
         movement__status=StockMovement.Status.POSTED,
         product=product,
     ).select_related("movement").order_by(
-        "movement__movement_date", "movement__id", "id"
+        "movement__movement_date", "movement__posted_at", "movement__id", "id"
     )
 
     quantity_on_hand = ZERO_QTY
