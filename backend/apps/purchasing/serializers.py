@@ -42,7 +42,7 @@ class PurchaseInvoiceCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = PurchaseInvoice
         fields = ["id", "supplier", "warehouse", "supplier_invoice_number", "invoice_date", "due_date", "notes", "subtotal", "tax_total", "status", "lines", "created_at"]
-        read_only_fields = ["id", "subtotal", "status", "created_at"]
+        read_only_fields = ["id", "subtotal", "tax_total", "status", "created_at"]
 
     def validate(self, attrs):
         tenant = self.context["tenant"]
