@@ -98,6 +98,45 @@ class TreasuryApiTests(SalesApiTests):
         self.assertEqual(aging.data["invoices"][0]["outstanding_amount"], "150.00")
 
 
+    def test_bank_statement_csv_import_and_duplicate_detection(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        statement = BankStatement.objects.create(
+            tenant=self.tenant, cash_bank_account_id=self.cash_bank_id,
+            statement_number="CSV-001", start_date=date(2026, 12, 1),
+            end_date=date(2026, 12, 31), opening_balance=Decimal("100.00"),
+            closing_balance=Decimal("150.00"), book_opening_balance=Decimal("100.00"),
+            created_by=self.user,
+        )
+        url = self.treasury_base + f"bank-statements/{statement.id}/import-csv/"
+        payload = b"transaction_date,description,reference,amount\\n2026-12-10,Customer deposit,REF-1,50.00\\n"
+        response = self.client.post(url, {"file": SimpleUploadedFile("statement.csv", payload, content_type="text/csv")}, format="multipart")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["imported"], 1)
+        duplicate = self.client.post(url, {"file": SimpleUploadedFile("again.csv", payload, content_type="text/csv")}, format="multipart")
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertEqual(duplicate.data["imported"], 0)
+        self.assertEqual(statement.lines.count(), 1)
+
+    def test_bank_statement_csv_import_rejects_invalid_file_without_partial_rows(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        statement = BankStatement.objects.create(
+            tenant=self.tenant, cash_bank_account_id=self.cash_bank_id,
+            statement_number="CSV-002", start_date=date(2026, 12, 1),
+            end_date=date(2026, 12, 31), opening_balance=Decimal("100.00"),
+            closing_balance=Decimal("150.00"), book_opening_balance=Decimal("100.00"),
+            created_by=self.user,
+        )
+        payload = b"transaction_date,description,reference,amount\\n2026-12-10,Valid row,REF-1,50.00\\n2027-01-01,Outside period,REF-2,10.00\\n"
+        response = self.client.post(
+            self.treasury_base + f"bank-statements/{statement.id}/import-csv/",
+            {"file": SimpleUploadedFile("statement.csv", payload, content_type="text/csv")},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["imported"], 0)
+        self.assertEqual(statement.lines.count(), 0)
+
+
 class SupplierWithholdingTaxTests(PurchasingApiTests):
     def setUp(self):
         super().setUp()
