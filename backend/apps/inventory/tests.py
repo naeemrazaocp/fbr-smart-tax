@@ -1,0 +1,104 @@
+from datetime import date
+from decimal import Decimal
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework.test import APIClient
+from apps.tenants.models import Membership, Tenant
+from .models import Product, StockMovement, Warehouse
+
+
+User = get_user_model()
+
+
+class InventoryApiTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="inventory-owner",
+            email="inventory-owner@example.com",
+            password="Strong-pass-123",
+        )
+        self.tenant = Tenant.objects.create(name="Inventory Business", slug="inventory-business")
+        Membership.objects.create(tenant=self.tenant, user=self.user, role=Membership.Role.OWNER)
+        self.other_tenant = Tenant.objects.create(name="Other Business", slug="other-inventory-business")
+        self.other_user = User.objects.create_user(
+            username="other-inventory-owner",
+            email="other-inventory-owner@example.com",
+            password="Strong-pass-123",
+        )
+        Membership.objects.create(tenant=self.other_tenant, user=self.other_user, role=Membership.Role.OWNER)
+        self.warehouse = Warehouse.objects.create(tenant=self.tenant, code="MAIN", name="Main Warehouse")
+        self.product = Product.objects.create(
+            tenant=self.tenant, sku="ITEM-001", name="Test Item", unit="pcs", reorder_level=Decimal("5.000")
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.base = f"/api/v1/tenants/{self.tenant.id}/inventory/"
+
+    def create_movement(self, reference, movement_type, quantity, product=None):
+        return self.client.post(
+            self.base + "movements/",
+            {
+                "warehouse": self.warehouse.id,
+                "movement_type": movement_type,
+                "reference": reference,
+                "movement_date": "2026-12-14",
+                "notes": "Automated inventory test",
+                "lines": [{
+                    "product": (product or self.product).id,
+                    "quantity": str(quantity),
+                    "unit_cost": "12.5000",
+                }],
+            },
+            format="json",
+        )
+
+    def test_receipt_post_updates_stock_on_hand(self):
+        response = self.create_movement("GRN-001", StockMovement.MovementType.RECEIPT, "12.000")
+        self.assertEqual(response.status_code, 201, response.data)
+        movement_id = response.data["id"]
+        posted = self.client.post(self.base + f"movements/{movement_id}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        self.assertEqual(posted.data["status"], StockMovement.Status.POSTED)
+        stock = self.client.get(self.base + "stock-on-hand/")
+        self.assertEqual(stock.status_code, 200)
+        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "12.000")
+        self.assertFalse(stock.data["results"][0]["is_below_reorder_level"])
+
+    def test_issue_cannot_reduce_stock_below_zero(self):
+        response = self.create_movement("ISS-001", StockMovement.MovementType.ISSUE, "1.000")
+        self.assertEqual(response.status_code, 201, response.data)
+        movement_id = response.data["id"]
+        posted = self.client.post(self.base + f"movements/{movement_id}/post/")
+        self.assertEqual(posted.status_code, 400)
+        movement = StockMovement.objects.get(pk=movement_id)
+        self.assertEqual(movement.status, StockMovement.Status.DRAFT)
+
+    def test_issue_after_receipt_reduces_stock(self):
+        receipt = self.create_movement("GRN-002", StockMovement.MovementType.RECEIPT, "10.000")
+        self.assertEqual(receipt.status_code, 201, receipt.data)
+        self.client.post(self.base + f"movements/{receipt.data['id']}/post/")
+        issue = self.create_movement("ISS-002", StockMovement.MovementType.ISSUE, "3.000")
+        self.assertEqual(issue.status_code, 201, issue.data)
+        posted = self.client.post(self.base + f"movements/{issue.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        stock = self.client.get(self.base + "stock-on-hand/")
+        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "7.000")
+
+    def test_cross_tenant_product_is_rejected(self):
+        other_product = Product.objects.create(
+            tenant=self.other_tenant, sku="OTHER-001", name="Other Item"
+        )
+        response = self.create_movement("GRN-CROSS", StockMovement.MovementType.RECEIPT, "1.000", other_product)
+        self.assertEqual(response.status_code, 400)
+
+    def test_user_without_active_membership_cannot_read_inventory(self):
+        self.client.force_authenticate(self.other_user)
+        response = self.client.get(self.base + "products/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_stock_filter_rejects_other_tenant_warehouse(self):
+        other_warehouse = Warehouse.objects.create(
+            tenant=self.other_tenant, code="OTHER", name="Other Warehouse"
+        )
+        response = self.client.get(self.base + "stock-on-hand/", {"warehouse_id": other_warehouse.id})
+        self.assertEqual(response.status_code, 400)
