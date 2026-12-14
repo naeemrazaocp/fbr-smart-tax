@@ -1,7 +1,7 @@
 from decimal import Decimal
 from datetime import date
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Sum, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
@@ -13,9 +13,9 @@ from apps.tenants.models import Tenant
 from apps.sales.models import SalesInvoice
 from apps.purchasing.models import PurchaseInvoice
 from apps.returns.models import CreditNote, PurchaseReturn
-from .models import CashBankAccount, CustomerReceipt, SupplierPayment
+from .models import BankStatement, BankStatementLine, CashBankAccount, CustomerReceipt, SupplierPayment
 from .permissions import TreasuryManagePermission
-from .serializers import CashBankAccountSerializer, CustomerReceiptSerializer, SupplierPaymentSerializer
+from .serializers import BankStatementLineSerializer, BankStatementSerializer, CashBankAccountSerializer, CustomerReceiptSerializer, SupplierPaymentSerializer
 
 
 class TenantTreasuryMixin:
@@ -220,3 +220,147 @@ class PayablesAgingView(APIView):
         tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
         result = _aging_report(tenant, _report_date(request), PurchaseInvoice, "supplier", "supplier_invoice_number", "invoice_date", "due_date", "subtotal", SupplierPayment, PurchaseReturn)
         return Response(result)
+
+
+class BankStatementListCreateView(TenantTreasuryMixin, generics.ListCreateAPIView):
+    serializer_class = BankStatementSerializer
+
+    def get_queryset(self):
+        return BankStatement.objects.filter(tenant=self.get_tenant()).select_related("cash_bank_account")
+
+
+class BankStatementLinesView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    def get_statement(self, tenant_id, statement_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        return get_object_or_404(
+            BankStatement.objects.select_related("cash_bank_account"),
+            pk=statement_id, tenant=tenant,
+        )
+
+    def get(self, request, tenant_id, statement_id):
+        statement = self.get_statement(tenant_id, statement_id)
+        lines = statement.lines.select_related("matched_journal_line").all()
+        return Response(BankStatementLineSerializer(lines, many=True).data)
+
+    def post(self, request, tenant_id, statement_id):
+        statement = self.get_statement(tenant_id, statement_id)
+        serializer = BankStatementLineSerializer(
+            data=request.data, context={"statement": statement}
+        )
+        serializer.is_valid(raise_exception=True)
+        line = serializer.save()
+        return Response(BankStatementLineSerializer(line).data, status=status.HTTP_201_CREATED)
+
+
+class BankStatementLineMatchView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    @transaction.atomic
+    def post(self, request, tenant_id, statement_id, line_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        statement = get_object_or_404(
+            BankStatement.objects.select_for_update().select_related("cash_bank_account"),
+            pk=statement_id, tenant=tenant,
+        )
+        if statement.status != BankStatement.Status.OPEN:
+            raise ValidationError("Only open bank statements can be matched.")
+        line = get_object_or_404(
+            BankStatementLine.objects.select_for_update(), pk=line_id, statement=statement
+        )
+        if line.matched_journal_line_id:
+            raise ValidationError("This bank statement line is already matched.")
+        journal_line_id = request.data.get("journal_line")
+        if not journal_line_id:
+            raise ValidationError({"journal_line": "Provide the posted journal line ID to match."})
+        journal_line = get_object_or_404(
+            JournalLine.objects.select_related("entry", "account"),
+            pk=journal_line_id,
+            account=statement.cash_bank_account.account,
+            entry__tenant=tenant,
+            entry__status=JournalEntry.Status.POSTED,
+            entry__entry_date__gte=statement.start_date,
+            entry__entry_date__lte=statement.end_date,
+        )
+        if journal_line.bank_statement_match if hasattr(journal_line, "bank_statement_match") else False:
+            raise ValidationError("This journal line is already matched to another bank statement line.")
+        signed_book_amount = (journal_line.debit - journal_line.credit).quantize(Decimal("0.01"))
+        if signed_book_amount != line.amount:
+            raise ValidationError({
+                "journal_line": "The journal line amount does not match the statement line. Deposits are positive; withdrawals are negative."
+            })
+        line.matched_journal_line = journal_line
+        line.matched_at = timezone.now()
+        line.save(update_fields=["matched_journal_line", "matched_at"])
+        return Response(BankStatementLineSerializer(line).data)
+
+
+class BankStatementReconcileView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    @transaction.atomic
+    def post(self, request, tenant_id, statement_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        statement = get_object_or_404(
+            BankStatement.objects.select_for_update().select_related("cash_bank_account__account"),
+            pk=statement_id, tenant=tenant,
+        )
+        if statement.status != BankStatement.Status.OPEN:
+            raise ValidationError("Only open bank statements can be reconciled.")
+        lines = statement.lines.select_for_update()
+        total_lines = lines.count()
+        matched_lines = lines.filter(matched_journal_line__isnull=False).count()
+        if total_lines == 0:
+            raise ValidationError("Add bank statement lines before reconciliation.")
+        if matched_lines != total_lines:
+            raise ValidationError("All bank statement lines must be matched before reconciliation.")
+
+        statement_movement = lines.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        book_lines = JournalLine.objects.filter(
+            entry__tenant=tenant,
+            entry__status=JournalEntry.Status.POSTED,
+            entry__entry_date__gte=statement.start_date,
+            entry__entry_date__lte=statement.end_date,
+            account=statement.cash_bank_account.account,
+        )
+        book_debits = book_lines.aggregate(total=Sum("debit"))["total"] or Decimal("0.00")
+        book_credits = book_lines.aggregate(total=Sum("credit"))["total"] or Decimal("0.00")
+        book_movement = (book_debits - book_credits).quantize(Decimal("0.01"))
+        expected_book_closing = (statement.book_opening_balance + book_movement).quantize(Decimal("0.01"))
+        difference = (statement.closing_balance - expected_book_closing).quantize(Decimal("0.01"))
+        expected_bank_closing = (statement.opening_balance + statement_movement).quantize(Decimal("0.01"))
+
+        if expected_bank_closing != statement.closing_balance:
+            raise ValidationError({
+                "closing_balance": "Bank statement opening balance plus statement lines does not equal the supplied closing balance."
+            })
+        if difference != Decimal("0.00"):
+            return Response({
+                "status": "not_reconciled",
+                "statement_number": statement.statement_number,
+                "statement_movement": str(statement_movement.quantize(Decimal("0.01"))),
+                "book_movement": str(book_movement),
+                "expected_book_closing_balance": str(expected_book_closing),
+                "bank_closing_balance": str(statement.closing_balance),
+                "difference": str(difference),
+                "message": "The statement is balanced internally, but the bank closing balance does not match the book balance. Investigate missing or incorrect transactions.",
+            }, status=status.HTTP_200_OK)
+
+        statement.status = BankStatement.Status.RECONCILED
+        statement.reconciled_at = timezone.now()
+        statement.save(update_fields=["status", "reconciled_at"])
+        AccountingAuditEvent.objects.create(
+            tenant=tenant, actor=request.user, action="bank_statement_reconciled",
+            object_type="BankStatement", object_id=str(statement.id),
+            metadata={"statement_number": statement.statement_number, "closing_balance": str(statement.closing_balance), "matched_lines": matched_lines},
+        )
+        return Response({
+            "status": "reconciled",
+            "statement_number": statement.statement_number,
+            "matched_lines": matched_lines,
+            "statement_movement": str(statement_movement.quantize(Decimal("0.01"))),
+            "book_movement": str(book_movement),
+            "closing_balance": str(statement.closing_balance),
+            "difference": "0.00",
+        })
