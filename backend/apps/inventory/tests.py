@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.accounting.models import Account, AccountGroup, AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
 from apps.tenants.models import Membership, Tenant
 from .models import Product, StockMovement, Warehouse
 
@@ -146,6 +147,92 @@ class InventoryApiTests(TestCase):
             "GRN-STAFF", StockMovement.MovementType.RECEIPT, "2.000"
         )
         self.assertEqual(movement_response.status_code, 201, movement_response.data)
+
+    def test_configured_inventory_movements_create_linked_accounting_journals(self):
+        account_specs = [
+            ("1100", "Inventory Asset", AccountGroup.AccountType.ASSET),
+            ("2100", "Goods Received Clearing", AccountGroup.AccountType.LIABILITY),
+            ("5100", "Cost of Goods Sold", AccountGroup.AccountType.EXPENSE),
+            ("4100", "Inventory Adjustment Gain", AccountGroup.AccountType.INCOME),
+            ("5200", "Inventory Adjustment Loss", AccountGroup.AccountType.EXPENSE),
+        ]
+        accounts = {}
+        for code, name, account_type in account_specs:
+            group = AccountGroup.objects.create(
+                tenant=self.tenant, code=f"G{code}", name=f"{name} Group", account_type=account_type
+            )
+            accounts[code] = Account.objects.create(
+                tenant=self.tenant, group=group, code=code, name=name, account_type=account_type
+            )
+
+        FiscalYear.objects.create(
+            tenant=self.tenant, name="FY 2026",
+            start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
+        )
+        year = FiscalYear.objects.get(tenant=self.tenant, name="FY 2026")
+        AccountingPeriod.objects.create(
+            fiscal_year=year, name="December 2026",
+            start_date=date(2026, 12, 1), end_date=date(2026, 12, 31),
+        )
+        mapping_response = self.client.post(
+            self.base + "account-mapping/",
+            {
+                "inventory_asset_account": accounts["1100"].id,
+                "goods_received_clearing_account": accounts["2100"].id,
+                "cost_of_goods_sold_account": accounts["5100"].id,
+                "adjustment_gain_account": accounts["4100"].id,
+                "adjustment_loss_account": accounts["5200"].id,
+            },
+            format="json",
+        )
+        self.assertEqual(mapping_response.status_code, 201, mapping_response.data)
+
+        receipt = self.create_movement(
+            "GRN-GL-001", StockMovement.MovementType.RECEIPT, "10.000", unit_cost="10.0000"
+        )
+        self.assertEqual(receipt.status_code, 201, receipt.data)
+        receipt_posted = self.client.post(self.base + f"movements/{receipt.data['id']}/post/")
+        self.assertEqual(receipt_posted.status_code, 200, receipt_posted.data)
+        receipt_journal = JournalEntry.objects.get(pk=receipt_posted.data["journal_entry"])
+        self.assertEqual(receipt_journal.status, JournalEntry.Status.POSTED)
+        self.assertEqual(receipt_journal.lines.get(account=accounts["1100"]).debit, Decimal("100.00"))
+        self.assertEqual(receipt_journal.lines.get(account=accounts["2100"]).credit, Decimal("100.00"))
+
+        issue = self.create_movement(
+            "ISS-GL-001", StockMovement.MovementType.ISSUE, "4.000", unit_cost="0.0000"
+        )
+        self.assertEqual(issue.status_code, 201, issue.data)
+        issue_posted = self.client.post(self.base + f"movements/{issue.data['id']}/post/")
+        self.assertEqual(issue_posted.status_code, 200, issue_posted.data)
+        issue_journal = JournalEntry.objects.get(pk=issue_posted.data["journal_entry"])
+        self.assertEqual(issue_journal.lines.get(account=accounts["5100"]).debit, Decimal("40.00"))
+        self.assertEqual(issue_journal.lines.get(account=accounts["1100"]).credit, Decimal("40.00"))
+        self.assertEqual(
+            AccountingAuditEvent.objects.filter(action="inventory_movement_journal_posted").count(), 2
+        )
+        stock_movement = StockMovement.objects.get(pk=issue.data["id"])
+        self.assertEqual(stock_movement.journal_entry_id, issue_journal.id)
+
+    def test_inventory_account_mapping_rejects_cross_tenant_accounts(self):
+        other_group = AccountGroup.objects.create(
+            tenant=self.other_tenant, code="OA", name="Other Assets", account_type=AccountGroup.AccountType.ASSET
+        )
+        other_asset = Account.objects.create(
+            tenant=self.other_tenant, group=other_group, code="OA1", name="Other Inventory",
+            account_type=AccountGroup.AccountType.ASSET,
+        )
+        response = self.client.post(
+            self.base + "account-mapping/",
+            {
+                "inventory_asset_account": other_asset.id,
+                "goods_received_clearing_account": 1,
+                "cost_of_goods_sold_account": 1,
+                "adjustment_gain_account": 1,
+                "adjustment_loss_account": 1,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_stock_filter_rejects_other_tenant_warehouse(self):
         other_warehouse = Warehouse.objects.create(
