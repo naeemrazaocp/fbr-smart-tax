@@ -210,3 +210,14 @@ The Treasury API now provides:
 - Reports exclude draft invoices and draft receipts/payments, omit fully settled invoices, and remain tenant-scoped.
 
 These reports use the existing single-invoice allocation model and pre-tax invoice totals. Multi-currency, tax-inclusive balances, credit/debit notes, and unapplied payments are not included. See [Treasury Aging documentation](docs/treasury-aging.md).
+
+
+### Phase 1.20 — Sales Credit Notes & Purchase Returns
+
+The tenant-scoped Returns API is available under \`/api/v1/tenants/{tenant_id}/returns/\`:
+- \`GET, POST credit-notes/\` and \`POST credit-notes/{note_id}/post/\` — issue customer credit notes against posted sales invoices, restore returned stock at the original sale cost, and post Sales Returns/Receivable and Inventory/COGS journals.
+- \`GET, POST purchase-returns/\` and \`POST purchase-returns/{return_id}/post/\` — return received goods against posted purchase invoices at moving weighted-average cost and reduce supplier payable.
+- Cumulative returned quantities cannot exceed the original invoice quantities.
+- Posting is atomic and creates audit events; only Owner, Administrator, and Accountant roles can create or post returns.
+
+Returns are pre-tax and single-currency. Tax reversals, FBR digital credit-note reporting, and settlement of credit balances are future work. See [Returns Core documentation](docs/returns-core.md).
