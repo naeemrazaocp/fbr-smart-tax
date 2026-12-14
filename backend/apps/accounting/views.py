@@ -162,9 +162,8 @@ class TrialBalanceView(TenantAccountingMixin, APIView):
             debit = totals["debit"] or Decimal("0.00")
             credit = totals["credit"] or Decimal("0.00")
             net = debit - credit
-            debit_normal = account.account_type in (AccountGroup.AccountType.ASSET, AccountGroup.AccountType.EXPENSE)
-            debit_balance = max(net, Decimal("0.00")) if debit_normal else max(-net, Decimal("0.00"))
-            credit_balance = max(-net, Decimal("0.00")) if debit_normal else max(net, Decimal("0.00"))
+            debit_balance = max(net, Decimal("0.00"))
+            credit_balance = max(-net, Decimal("0.00"))
             total_debit += debit_balance
             total_credit += credit_balance
             rows.append({
