@@ -76,17 +76,26 @@ class CustomerReceiptPostView(APIView):
         if receipt.cash_bank_account.tenant_id != tenant.id or not receipt.cash_bank_account.is_active:
             raise ValidationError("Cash/bank account is unavailable.")
         received = CustomerReceipt.objects.filter(invoice=invoice, status=CustomerReceipt.Status.POSTED).exclude(pk=receipt.pk).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-        if received + receipt.amount > invoice.subtotal:
+        invoice_total = invoice.subtotal + invoice.tax_total
+        if received + receipt.amount > invoice_total:
             raise ValidationError("Receipt exceeds the remaining invoice balance.")
         account, cash = receipt.customer.receivable_account, receipt.cash_bank_account.account
         if any(not a.is_active or not a.allow_posting or a.tenant_id != tenant.id for a in [account, cash]) or not cash.is_cash_account:
             raise ValidationError("Receivable or cash/bank GL account is unavailable.")
+        net_cash = receipt.amount - receipt.withholding_tax_amount
+        journal_lines = [JournalLine(entry=None, account=cash, debit=net_cash, description=f"Net receipt from {receipt.customer.name}"[:240])]
+        if receipt.withholding_tax_amount:
+            code = receipt.withholding_tax_code
+            tax_account = code.account_mapping.account
+            if code.tax_type != "withholding_receivable" or code.tenant_id != tenant.id or not code.is_active or tax_account.tenant_id != tenant.id or not tax_account.is_active or not tax_account.allow_posting or tax_account.account_type != "asset":
+                raise ValidationError("Customer withholding tax mapping must be an active, postable asset account in this tenant.")
+            journal_lines.append(JournalLine(entry=None, account=tax_account, debit=receipt.withholding_tax_amount, description=f"Withholding receivable: {code.code}"[:240]))
+        journal_lines.append(JournalLine(entry=None, account=account, credit=receipt.amount, description=f"Settle invoice {receipt.invoice.invoice_number}"[:240]))
         year, period = get_open_period(tenant, receipt.receipt_date)
         journal = JournalEntry.objects.create(tenant=tenant, fiscal_year=year, period=period, entry_number=f"RCPT-{receipt.id}", entry_date=receipt.receipt_date, narration=f"Customer receipt {receipt.receipt_number}"[:500], status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal")
-        JournalLine.objects.bulk_create([
-            JournalLine(entry=journal, account=cash, debit=receipt.amount, description=f"Receipt from {receipt.customer.name}"[:240]),
-            JournalLine(entry=journal, account=account, credit=receipt.amount, description=f"Settle invoice {receipt.invoice.invoice_number}"[:240]),
-        ])
+        for line in journal_lines:
+            line.entry = journal
+        JournalLine.objects.bulk_create(journal_lines)
         receipt.status = CustomerReceipt.Status.POSTED
         receipt.journal_entry = journal
         receipt.posted_at = timezone.now()
@@ -110,17 +119,26 @@ class SupplierPaymentPostView(APIView):
         if payment.cash_bank_account.tenant_id != tenant.id or not payment.cash_bank_account.is_active:
             raise ValidationError("Cash/bank account is unavailable.")
         paid = SupplierPayment.objects.filter(invoice=invoice, status=SupplierPayment.Status.POSTED).exclude(pk=payment.pk).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-        if paid + payment.amount > invoice.subtotal:
+        invoice_total = invoice.subtotal + invoice.tax_total
+        if paid + payment.amount > invoice_total:
             raise ValidationError("Payment exceeds the remaining supplier invoice balance.")
         account, cash = payment.supplier.payable_account, payment.cash_bank_account.account
         if any(not a.is_active or not a.allow_posting or a.tenant_id != tenant.id for a in [account, cash]) or not cash.is_cash_account:
             raise ValidationError("Payable or cash/bank GL account is unavailable.")
+        net_cash = payment.amount - payment.withholding_tax_amount
+        journal_lines = [JournalLine(entry=None, account=account, debit=payment.amount, description=f"Settle supplier invoice {payment.invoice.supplier_invoice_number}"[:240]),
+                         JournalLine(entry=None, account=cash, credit=net_cash, description=f"Net payment to {payment.supplier.name}"[:240])]
+        if payment.withholding_tax_amount:
+            code = payment.withholding_tax_code
+            tax_account = code.account_mapping.account
+            if code.tax_type != "withholding_payable" or code.tenant_id != tenant.id or not code.is_active or not tax_account.is_active or not tax_account.allow_posting or tax_account.tenant_id != tenant.id or tax_account.account_type != "liability":
+                raise ValidationError("Supplier withholding tax mapping must be an active, postable liability account in this tenant.")
+            journal_lines.append(JournalLine(entry=None, account=tax_account, credit=payment.withholding_tax_amount, description=f"Withholding payable: {code.code}"[:240]))
         year, period = get_open_period(tenant, payment.payment_date)
         journal = JournalEntry.objects.create(tenant=tenant, fiscal_year=year, period=period, entry_number=f"PAY-{payment.id}", entry_date=payment.payment_date, narration=f"Supplier payment {payment.payment_number}"[:500], status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal")
-        JournalLine.objects.bulk_create([
-            JournalLine(entry=journal, account=account, debit=payment.amount, description=f"Settle supplier invoice {payment.invoice.supplier_invoice_number}"[:240]),
-            JournalLine(entry=journal, account=cash, credit=payment.amount, description=f"Payment to {payment.supplier.name}"[:240]),
-        ])
+        for line in journal_lines:
+            line.entry = journal
+        JournalLine.objects.bulk_create(journal_lines)
         payment.status = SupplierPayment.Status.POSTED
         payment.journal_entry = journal
         payment.posted_at = timezone.now()
@@ -135,8 +153,11 @@ def _aging_report(tenant, as_of, invoice_model, party_field, invoice_number_fiel
     totals = {key: Decimal("0.00") for key in ["current", "1_30", "31_60", "61_90", "over_90", "total"]}
     for invoice in invoices:
         paid = payment_model.objects.filter(tenant=tenant, invoice=invoice, status="posted").aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-        credits = adjustment_model.objects.filter(tenant=tenant, original_invoice=invoice, status="posted").aggregate(total=Sum("subtotal"))["total"] or Decimal("0.00")
-        invoice_total = getattr(invoice, amount_field)
+        adjustment_totals = adjustment_model.objects.filter(tenant=tenant, original_invoice=invoice, status="posted").aggregate(
+            subtotal=Sum("subtotal"), tax_total=Sum("tax_total")
+        )
+        credits = (adjustment_totals["subtotal"] or Decimal("0.00")) + (adjustment_totals["tax_total"] or Decimal("0.00"))
+        invoice_total = getattr(invoice, amount_field) + getattr(invoice, "tax_total", Decimal("0.00"))
         outstanding = (invoice_total - paid - credits).quantize(Decimal("0.01"))
         if outstanding <= 0:
             continue
