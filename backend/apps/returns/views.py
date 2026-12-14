@@ -15,6 +15,7 @@ from apps.sales.models import SalesInvoice, SalesInvoiceLine
 from apps.purchasing.models import PurchaseInvoice, PurchaseInvoiceLine
 from apps.tenants.models import Tenant
 from apps.treasury.views import get_open_period
+from apps.taxation.models import TaxAccountMapping
 from apps.sales.permissions import SalesManagePermission
 from .models import CreditNote, CreditNoteLine, PurchaseReturn, PurchaseReturnLine
 from .serializers import CreditNoteCreateSerializer, PurchaseReturnCreateSerializer
@@ -68,7 +69,7 @@ class CreditNotePostView(APIView):
         invoice = SalesInvoice.objects.select_for_update().get(pk=note.original_invoice_id, tenant=tenant)
         if invoice.status != SalesInvoice.Status.POSTED:
             raise ValidationError("The original sales invoice must be posted.")
-        lines = list(note.lines.select_related("invoice_line__product").all())
+        lines = list(note.lines.select_related("invoice_line__product", "invoice_line__tax_code").all())
         if not lines:
             raise ValidationError("A credit note requires at least one line.")
         _check_return_quantities(lines, CreditNoteLine, "credit_note", "invoice_line", "quantity")
@@ -92,10 +93,23 @@ class CreditNotePostView(APIView):
         if any(a.tenant_id != tenant.id or not a.is_active or not a.allow_posting for a in [receivable, account]):
             raise ValidationError("Receivable or sales return account is unavailable.")
         journal = JournalEntry.objects.create(tenant=tenant, fiscal_year=year, period=period, entry_number=f"CRN-{note.id}", entry_date=note.credit_date, narration=f"Sales credit note {note.credit_note_number}"[:500], status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal")
-        JournalLine.objects.bulk_create([
+        journal_lines = [
             JournalLine(entry=journal, account=account, debit=note.subtotal, description=f"Sales return {note.credit_note_number}"),
-            JournalLine(entry=journal, account=receivable, credit=note.subtotal, description=f"Credit customer {invoice.customer.name}"[:240]),
-        ])
+            JournalLine(entry=journal, account=receivable, credit=note.subtotal + note.tax_total, description=f"Credit customer {invoice.customer.name}"[:240]),
+        ]
+        tax_by_code = {}
+        for line in lines:
+            code_id = line.invoice_line.tax_code_id
+            if code_id and line.tax_amount:
+                tax_by_code[code_id] = tax_by_code.get(code_id, Decimal("0.00")) + line.tax_amount
+        mappings = TaxAccountMapping.objects.filter(tax_code_id__in=tax_by_code).select_related("account", "tax_code")
+        mapped = {item.tax_code_id: item for item in mappings}
+        if set(tax_by_code) != set(mapped):
+            raise ValidationError("Every credit-note tax code must have an output-tax account mapping.")
+        for code_id, tax_amount in tax_by_code.items():
+            mapping = mapped[code_id]
+            journal_lines.append(JournalLine(entry=journal, account=mapping.account, debit=tax_amount, description=f"Reverse output tax {mapping.tax_code.code}"))
+        JournalLine.objects.bulk_create(journal_lines)
         note.status = CreditNote.Status.POSTED
         note.stock_movement = movement
         note.journal_entry = journal
