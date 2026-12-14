@@ -3,6 +3,8 @@ from django.db import transaction
 from rest_framework import serializers
 from apps.accounting.models import Account
 from apps.inventory.models import Product, Warehouse
+from apps.taxation.models import TaxCode
+from apps.taxation.serializers import calculate_tax_amount
 from .models import Customer, SalesInvoice, SalesInvoiceLine
 
 
@@ -26,6 +28,7 @@ class SalesInvoiceLineInputSerializer(serializers.Serializer):
     product = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all())
     quantity = serializers.DecimalField(max_digits=18, decimal_places=3, min_value=Decimal("0.001"))
     unit_price = serializers.DecimalField(max_digits=18, decimal_places=4, min_value=Decimal("0.0000"))
+    tax_code = serializers.PrimaryKeyRelatedField(queryset=TaxCode.objects.all(), required=False, allow_null=True)
 
     def validate_product(self, product):
         if product.tenant_id != self.context["tenant"].id or not product.is_active:
@@ -38,7 +41,7 @@ class SalesInvoiceCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SalesInvoice
-        fields = ["id", "customer", "warehouse", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "subtotal", "status", "lines", "created_at"]
+        fields = ["id", "customer", "warehouse", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "subtotal", "tax_total", "status", "lines", "created_at"]
         read_only_fields = ["id", "subtotal", "status", "created_at"]
 
     def validate(self, attrs):
@@ -50,6 +53,10 @@ class SalesInvoiceCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"warehouse": "Choose an active warehouse belonging to this tenant."})
         if revenue.tenant_id != tenant.id or revenue.account_type != "income" or not revenue.is_active or not revenue.allow_posting:
             raise serializers.ValidationError({"revenue_account": "Choose an active, postable income account belonging to this tenant."})
+        for item in attrs["lines"]:
+            code = item.get("tax_code")
+            if code and (code.tenant_id != tenant.id or not code.is_active or code.tax_type != TaxCode.TaxType.OUTPUT or code.applies_to not in (TaxCode.AppliesTo.SALES, TaxCode.AppliesTo.BOTH)):
+                raise serializers.ValidationError({"lines": "Each sales tax code must be an active output-tax code for this tenant."})
         product_ids = [line["product"].id for line in attrs["lines"]]
         if len(product_ids) != len(set(product_ids)):
             raise serializers.ValidationError({"lines": "A product may appear only once on an invoice."})
@@ -62,14 +69,21 @@ class SalesInvoiceCreateSerializer(serializers.ModelSerializer):
         lines = validated_data.pop("lines")
         invoice = SalesInvoice.objects.create(tenant=self.context["tenant"], created_by=self.context["request"].user, **validated_data)
         total = Decimal("0.00")
+        tax_total = Decimal("0.00")
         rows = []
         for item in lines:
             line_total = (item["quantity"] * item["unit_price"]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             total += line_total
-            rows.append(SalesInvoiceLine(invoice=invoice, product=item["product"], quantity=item["quantity"], unit_price=item["unit_price"], line_total=line_total))
+            code = item.get("tax_code")
+            rate_snapshot, tax_amount = (None, Decimal("0.00"))
+            if code:
+                rate_snapshot, tax_amount = calculate_tax_amount(code, invoice.invoice_date, line_total)
+            tax_total += tax_amount
+            rows.append(SalesInvoiceLine(invoice=invoice, product=item["product"], quantity=item["quantity"], unit_price=item["unit_price"], line_total=line_total, tax_code=code, tax_rate_snapshot=rate_snapshot, tax_amount=tax_amount))
         SalesInvoiceLine.objects.bulk_create(rows)
         invoice.subtotal = total
-        invoice.save(update_fields=["subtotal"])
+        invoice.tax_total = tax_total
+        invoice.save(update_fields=["subtotal", "tax_total"])
         return invoice
 
 
@@ -79,7 +93,7 @@ class SalesInvoiceLineReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SalesInvoiceLine
-        fields = ["id", "product", "product_sku", "product_name", "quantity", "unit_price", "line_total"]
+        fields = ["id", "product", "product_sku", "product_name", "quantity", "unit_price", "line_total", "tax_code", "tax_rate_snapshot", "tax_amount"]
 
 
 class SalesInvoiceReadSerializer(serializers.ModelSerializer):
@@ -89,4 +103,4 @@ class SalesInvoiceReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SalesInvoice
-        fields = ["id", "customer", "customer_name", "warehouse", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "revenue_account_name", "subtotal", "status", "stock_movement", "journal_entry", "lines", "created_at", "posted_at"]
+        fields = ["id", "customer", "customer_name", "warehouse", "invoice_number", "invoice_date", "due_date", "notes", "revenue_account", "revenue_account_name", "subtotal", "tax_total", "status", "stock_movement", "journal_entry", "lines", "created_at", "posted_at"]
