@@ -3,6 +3,7 @@ from decimal import Decimal
 from apps.accounting.models import Account, AccountGroup
 from apps.treasury.models import CashBankAccount, CustomerReceipt
 from apps.sales.tests import SalesApiTests
+from apps.purchasing.tests import PurchasingApiTests
 
 
 class TreasuryApiTests(SalesApiTests):
@@ -97,7 +98,7 @@ class TreasuryApiTests(SalesApiTests):
         self.assertEqual(aging.data["invoices"][0]["outstanding_amount"], "150.00")
 
 
-class SupplierWithholdingTaxTests(__import__("apps.purchasing.tests", fromlist=["PurchasingApiTests"]).PurchasingApiTests):
+class SupplierWithholdingTaxTests(PurchasingApiTests):
     def setUp(self):
         super().setUp()
         from apps.treasury.models import CashBankAccount
