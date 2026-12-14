@@ -110,6 +110,11 @@ class StockMovementCreateSerializer(serializers.ModelSerializer):
         fields = ["id", "warehouse", "movement_type", "reference", "movement_date", "notes", "status", "lines", "created_at"]
         read_only_fields = ["id", "status", "created_at"]
 
+    def validate_movement_type(self, value):
+        if value in [StockMovement.MovementType.CUSTOMER_RETURN, StockMovement.MovementType.SUPPLIER_RETURN]:
+            raise serializers.ValidationError("Return movements must be created through the Returns API and linked to an original invoice.")
+        return value
+
     def validate_warehouse(self, warehouse):
         if warehouse.tenant_id != self.context["tenant"].id:
             raise serializers.ValidationError("Warehouse must belong to this tenant.")
