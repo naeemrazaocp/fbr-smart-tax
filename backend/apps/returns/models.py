@@ -15,6 +15,7 @@ class CreditNote(models.Model):
     credit_date = models.DateField()
     return_account = models.ForeignKey("accounting.Account", on_delete=models.PROTECT, related_name="sales_credit_notes")
     subtotal = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    tax_total = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     stock_movement = models.OneToOneField("inventory.StockMovement", null=True, blank=True, on_delete=models.PROTECT, related_name="sales_credit_note")
     journal_entry = models.OneToOneField("accounting.JournalEntry", null=True, blank=True, on_delete=models.PROTECT, related_name="sales_credit_note")
@@ -33,6 +34,7 @@ class CreditNoteLine(models.Model):
     quantity = models.DecimalField(max_digits=18, decimal_places=3)
     unit_price = models.DecimalField(max_digits=18, decimal_places=4)
     line_total = models.DecimalField(max_digits=18, decimal_places=2)
+    tax_amount = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
 
     class Meta:
         constraints = [
