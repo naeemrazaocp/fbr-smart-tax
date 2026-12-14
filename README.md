@@ -149,3 +149,15 @@ See [Accounting Core documentation](docs/accounting-core.md) for payloads, contr
 - CI no longer generates migrations dynamically. It checks that committed migrations match the current Django models, then applies those migrations to a clean MySQL database.
 - Added regression tests confirming inactive memberships and suspended tenants cannot access accounting APIs, and malformed Trial Balance date filters return a validation error.
 - The CI workflow for this phase is running against the latest commit; check the Actions run linked from the repository before treating this phase as verified.
+
+### Phase 1.13 — Inventory & Stock Management
+
+The initial tenant-scoped inventory foundation is available under `/api/v1/tenants/{tenant_id}/inventory/`:
+- Product categories, SKU-based product master, and warehouses.
+- Draft stock receipts, issues, and inward/outward adjustments.
+- Atomic posting with negative-stock prevention for issue transactions.
+- Stock-on-hand balances grouped by product and warehouse, with reorder-level indicators.
+- Role separation: Owners, Administrators, and Accountants manage master data; Staff can record and post stock movements.
+- Tenant-scoped querysets, membership checks, and cross-tenant reference validation.
+
+See [Inventory Core documentation](docs/inventory-core.md) for endpoints, request payloads, and current limitations. This phase tracks quantities only; inventory valuation, purchase/sales documents, warehouse transfers, tax handling, and automatic accounting journal integration remain future phases.
