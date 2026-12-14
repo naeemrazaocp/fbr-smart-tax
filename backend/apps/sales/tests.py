@@ -1,0 +1,110 @@
+from datetime import date
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.accounting.models import Account, AccountGroup, AccountingPeriod, FiscalYear
+from apps.inventory.models import InventoryAccountMapping, Product, StockMovement, StockMovementLine, Warehouse
+from apps.tenants.models import Membership, Tenant
+from .models import SalesInvoice, Customer
+
+
+User = get_user_model()
+
+
+class SalesApiTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="sales-owner", email="sales-owner@example.com", password="Strong-pass-123"
+        )
+        self.tenant = Tenant.objects.create(name="Sales Business", slug="sales-business")
+        Membership.objects.create(tenant=self.tenant, user=self.user, role=Membership.Role.OWNER)
+        self.warehouse = Warehouse.objects.create(tenant=self.tenant, code="MAIN", name="Main Warehouse")
+        self.product = Product.objects.create(tenant=self.tenant, sku="SALE-001", name="Sale Item")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.base = f"/api/v1/tenants/{self.tenant.id}/sales/"
+        self.inventory_base = f"/api/v1/tenants/{self.tenant.id}/inventory/"
+
+        self.accounts = {}
+        specs = [
+            ("1100", "Inventory Asset", AccountGroup.AccountType.ASSET),
+            ("1200", "Customer Receivable", AccountGroup.AccountType.ASSET),
+            ("2100", "Goods Received Clearing", AccountGroup.AccountType.LIABILITY),
+            ("5100", "Cost of Goods Sold", AccountGroup.AccountType.EXPENSE),
+            ("4100", "Adjustment Gain", AccountGroup.AccountType.INCOME),
+            ("5200", "Adjustment Loss", AccountGroup.AccountType.EXPENSE),
+            ("4000", "Sales Revenue", AccountGroup.AccountType.INCOME),
+        ]
+        for code, name, kind in specs:
+            group = AccountGroup.objects.create(
+                tenant=self.tenant, code=f"G{code}", name=f"{name} Group", account_type=kind
+            )
+            self.accounts[code] = Account.objects.create(
+                tenant=self.tenant, group=group, code=code, name=name, account_type=kind
+            )
+        InventoryAccountMapping.objects.create(
+            tenant=self.tenant,
+            inventory_asset_account=self.accounts["1100"],
+            goods_received_clearing_account=self.accounts["2100"],
+            cost_of_goods_sold_account=self.accounts["5100"],
+            adjustment_gain_account=self.accounts["4100"],
+            adjustment_loss_account=self.accounts["5200"],
+        )
+        year = FiscalYear.objects.create(
+            tenant=self.tenant, name="FY 2026", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31)
+        )
+        AccountingPeriod.objects.create(
+            fiscal_year=year, name="December 2026", start_date=date(2026, 12, 1), end_date=date(2026, 12, 31)
+        )
+        self.client.post(self.inventory_base + "movements/", {
+            "warehouse": self.warehouse.id, "movement_type": "receipt", "reference": "OPENING-GRN",
+            "movement_date": "2026-12-14", "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "100.0000"}],
+        }, format="json")
+        receipt = self.client.get(self.inventory_base + "movements/")
+        movement_id = receipt.data["results"][0]["id"]
+        self.client.post(self.inventory_base + f"movements/{movement_id}/post/")
+        customer = self.client.post(self.base + "customers/", {
+            "code": "CUS-001", "name": "Test Customer", "receivable_account": self.accounts["1200"].id,
+        }, format="json")
+        self.assertEqual(customer.status_code, 201, customer.data)
+        self.customer_id = customer.data["id"]
+
+    def test_sales_invoice_post_deducts_stock_and_posts_receivable_revenue_and_cogs(self):
+        created = self.client.post(self.base + "invoices/", {
+            "customer": self.customer_id, "warehouse": self.warehouse.id,
+            "invoice_number": "SI-001", "invoice_date": "2026-12-14",
+            "revenue_account": self.accounts["4000"].id,
+            "lines": [{"product": self.product.id, "quantity": "2.000", "unit_price": "250.0000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data["subtotal"], "500.00")
+        posted = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        invoice = SalesInvoice.objects.get(pk=created.data["id"])
+        self.assertEqual(invoice.status, SalesInvoice.Status.POSTED)
+        self.assertEqual(invoice.stock_movement.movement_type, StockMovement.MovementType.ISSUE)
+        cogs_journal = invoice.stock_movement.journal_entry
+        self.assertEqual(cogs_journal.lines.get(account=self.accounts["5100"]).debit, Decimal("200.00"))
+        self.assertEqual(cogs_journal.lines.get(account=self.accounts["1100"]).credit, Decimal("200.00"))
+        revenue_journal = invoice.journal_entry
+        self.assertEqual(revenue_journal.lines.get(account=self.accounts["1200"]).debit, Decimal("500.00"))
+        self.assertEqual(revenue_journal.lines.get(account=self.accounts["4000"]).credit, Decimal("500.00"))
+        stock = self.client.get(self.inventory_base + "stock-on-hand/")
+        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "8.000")
+
+    def test_sales_posting_rejects_insufficient_stock_without_partial_records(self):
+        created = self.client.post(self.base + "invoices/", {
+            "customer": self.customer_id, "warehouse": self.warehouse.id,
+            "invoice_number": "SI-002", "invoice_date": "2026-12-14",
+            "revenue_account": self.accounts["4000"].id,
+            "lines": [{"product": self.product.id, "quantity": "20.000", "unit_price": "10.0000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        response = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        self.assertEqual(response.status_code, 400)
+        invoice = SalesInvoice.objects.get(pk=created.data["id"])
+        self.assertEqual(invoice.status, SalesInvoice.Status.DRAFT)
+        self.assertFalse(StockMovement.objects.filter(tenant=self.tenant, reference=f"SALE-{invoice.id}").exists())
