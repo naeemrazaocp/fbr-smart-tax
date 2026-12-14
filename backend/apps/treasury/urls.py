@@ -1,6 +1,7 @@
 from django.urls import path
 from .views import (
     BankStatementLineMatchView,
+    BankStatementCsvImportView,
     BankStatementLinesView,
     BankStatementListCreateView,
     BankStatementReconcileView,
@@ -15,6 +16,7 @@ from .views import (
 
 urlpatterns = [
     path("bank-statements/", BankStatementListCreateView.as_view(), name="treasury-bank-statements"),
+    path("bank-statements/<int:statement_id>/import-csv/", BankStatementCsvImportView.as_view(), name="treasury-bank-statement-import-csv"),
     path("bank-statements/<int:statement_id>/lines/", BankStatementLinesView.as_view(), name="treasury-bank-statement-lines"),
     path("bank-statements/<int:statement_id>/lines/<int:line_id>/match/", BankStatementLineMatchView.as_view(), name="treasury-bank-statement-line-match"),
     path("bank-statements/<int:statement_id>/reconcile/", BankStatementReconcileView.as_view(), name="treasury-bank-statement-reconcile"),
