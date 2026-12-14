@@ -1,3 +1,5 @@
+from decimal import Decimal, ROUND_HALF_UP
+
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -5,8 +7,9 @@ from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
 from apps.tenants.models import Tenant
-from .models import Product, ProductCategory, StockMovement, StockMovementLine, Warehouse
+from .models import Product, ProductCategory, StockMovement, Warehouse
 from .permissions import InventoryAccessPermission, InventorySetupPermission
 from .serializers import (
     ProductCategorySerializer,
@@ -15,7 +18,11 @@ from .serializers import (
     StockMovementReadSerializer,
     WarehouseSerializer,
 )
-from .services import get_on_hand_quantity, get_stock_balances
+from .services import (
+    get_on_hand_quantity,
+    get_stock_balances,
+    get_weighted_average_cost,
+)
 
 
 class TenantInventoryMixin:
@@ -81,19 +88,28 @@ class StockMovementPostView(APIView):
         if not lines:
             raise ValidationError("A stock movement must contain at least one line.")
 
+        outgoing_types = (
+            StockMovement.MovementType.ISSUE,
+            StockMovement.MovementType.ADJUSTMENT_OUT,
+        )
         for line in lines:
             product = Product.objects.select_for_update().get(pk=line.product_id, tenant=tenant)
             if not product.is_active:
                 raise ValidationError(f"Product {product.sku} is inactive.")
-            if movement.movement_type in (
-                StockMovement.MovementType.ISSUE,
-                StockMovement.MovementType.ADJUSTMENT_OUT,
-            ):
-                available = get_on_hand_quantity(tenant=tenant, warehouse=movement.warehouse, product=product)
+
+            if movement.movement_type in outgoing_types:
+                available = get_on_hand_quantity(
+                    tenant=tenant, warehouse=movement.warehouse, product=product
+                )
                 if line.quantity > available:
                     raise ValidationError(
                         f"Insufficient stock for {product.sku}. Available: {available}; requested: {line.quantity}."
                     )
+                # Outgoing stock is valued at the current moving weighted-average cost.
+                line.unit_cost = get_weighted_average_cost(
+                    tenant=tenant, warehouse=movement.warehouse, product=product
+                )
+                line.save(update_fields=["unit_cost"])
 
         movement.status = StockMovement.Status.POSTED
         movement.posted_at = timezone.now()
@@ -124,6 +140,13 @@ class StockOnHandView(APIView):
             product = products.get(balance["product_id"])
             warehouse = warehouses.get(balance["movement__warehouse_id"])
             if product and warehouse:
+                average_cost = get_weighted_average_cost(
+                    tenant=tenant, warehouse=warehouse, product=product
+                )
+                quantity = balance["quantity"]
+                inventory_value = (quantity * average_cost).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
                 rows.append({
                     "product_id": product.id,
                     "sku": product.sku,
@@ -132,8 +155,10 @@ class StockOnHandView(APIView):
                     "warehouse_id": warehouse.id,
                     "warehouse_code": warehouse.code,
                     "warehouse_name": warehouse.name,
-                    "quantity_on_hand": f'{balance["quantity"]:.3f}',
+                    "quantity_on_hand": f"{quantity:.3f}",
+                    "average_unit_cost": f"{average_cost:.4f}",
+                    "inventory_value": f"{inventory_value:.2f}",
                     "reorder_level": f"{product.reorder_level:.3f}",
-                    "is_below_reorder_level": balance["quantity"] < product.reorder_level,
+                    "is_below_reorder_level": quantity < product.reorder_level,
                 })
         return Response({"tenant_id": str(tenant.id), "results": rows})
