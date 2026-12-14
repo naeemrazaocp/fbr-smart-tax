@@ -130,7 +130,7 @@ class StockMovementPostView(APIView):
                 movement__warehouse=movement.warehouse,
                 movement__status=StockMovement.Status.POSTED,
                 product=product,
-            ).order_by("-movement__movement_date", "-movement_id").first()
+            ).order_by("-movement__movement_date", "-movement__posted_at", "-movement_id").first()
             if latest_line and movement.movement_date < latest_line.movement.movement_date:
                 raise ValidationError(
                     f"Backdated posting is not allowed for {product.sku}; use a controlled valuation adjustment."
