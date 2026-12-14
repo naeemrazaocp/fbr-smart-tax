@@ -49,3 +49,8 @@ The \`as_of\` parameter is optional and defaults to the application's local date
 \`\`\`
 
 Amounts are pre-tax and assume one tenant base currency. This operational report does not replace reviewed statutory or tax reporting.
+
+
+## Credit notes and returns
+
+Posted sales credit notes reduce receivables aging balances; posted purchase returns reduce payables aging balances. The report response includes \`credit_note_or_return_amount\` separately from \`paid_amount\`.
