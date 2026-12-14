@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     "apps.accounting",
     "apps.inventory",
     "apps.purchasing",
+    "apps.sales",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
