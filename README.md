@@ -44,7 +44,6 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py check
-python manage.py makemigrations accounts tenants accounting
 python manage.py migrate
 python manage.py runserver
 ```
@@ -120,7 +119,7 @@ The tenant-scoped Accounting Core is available under `/api/v1/tenants/{tenant_id
 
 All accounting reads require active tenant membership. Setup writes and journal creation/posting require Owner, Administrator, or Accountant membership. Journal lines use Decimal amounts, must balance, and cannot cross tenant boundaries. Posted entries cannot be edited through the API; use a correcting journal entry.
 
-See [Accounting Core documentation](docs/accounting-core.md) for payload guidance and verification commands. CI currently generates the accounting app's initial migrations before running tests. Migration files still need to be generated and reviewed in the development environment before production deployment.
+See [Accounting Core documentation](docs/accounting-core.md) for payload guidance and verification commands. Committed migrations are maintained under each app's `migrations/` directory. CI now runs `python manage.py makemigrations --check --dry-run` before applying migrations, so model changes without matching migration files fail the build.
 
 ### Phase 1.10 — Financial Statements
 
@@ -143,3 +142,10 @@ The Accounting API now supports:
 - Trial Balance downloads in Excel (`export_format=xlsx`) and PDF (`export_format=pdf`).
 
 See [Accounting Core documentation](docs/accounting-core.md) for payloads, controls, and limitations. Fiscal-year closing is an accounting-sensitive operation: review the balances and retained-earnings account before executing it. Audit events are application-level append-only records and should be exported to protected external storage for stronger tamper resistance.
+
+### Phase 1.12 — Migration and tenant-access hardening
+
+- Committed initial migrations for the custom accounts and tenant models, plus the accounting migration graph (`0001_initial` and `0002_initial`).
+- CI no longer generates migrations dynamically. It checks that committed migrations match the current Django models, then applies those migrations to a clean MySQL database.
+- Added regression tests confirming inactive memberships and suspended tenants cannot access accounting APIs, and malformed Trial Balance date filters return a validation error.
+- The CI workflow for this phase is running against the latest commit; check the Actions run linked from the repository before treating this phase as verified.
