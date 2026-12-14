@@ -96,6 +96,25 @@ class InventoryApiTests(TestCase):
         response = self.client.get(self.base + "products/")
         self.assertEqual(response.status_code, 403)
 
+    def test_staff_can_record_stock_but_cannot_change_product_master_data(self):
+        staff = User.objects.create_user(
+            username="inventory-staff",
+            email="inventory-staff@example.com",
+            password="Strong-pass-123",
+        )
+        Membership.objects.create(tenant=self.tenant, user=staff, role=Membership.Role.STAFF)
+        self.client.force_authenticate(staff)
+        product_response = self.client.post(
+            self.base + "products/",
+            {"sku": "ITEM-002", "name": "Second Item", "unit": "pcs"},
+            format="json",
+        )
+        self.assertEqual(product_response.status_code, 403)
+        movement_response = self.create_movement(
+            "GRN-STAFF", StockMovement.MovementType.RECEIPT, "2.000"
+        )
+        self.assertEqual(movement_response.status_code, 201, movement_response.data)
+
     def test_stock_filter_rejects_other_tenant_warehouse(self):
         other_warehouse = Warehouse.objects.create(
             tenant=self.other_tenant, code="OTHER", name="Other Warehouse"
