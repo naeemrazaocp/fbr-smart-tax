@@ -84,3 +84,62 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
             validated_data["withholding_tax_rate_snapshot"] = rate
             validated_data["withholding_tax_amount"] = amount
         return SupplierPayment.objects.create(tenant=self.context["tenant"], created_by=self.context["request"].user, **validated_data)
+
+
+from .models import BankStatement, BankStatementLine
+
+
+class BankStatementSerializer(serializers.ModelSerializer):
+    cash_bank_account_name = serializers.CharField(source="cash_bank_account.name", read_only=True)
+
+    class Meta:
+        model = BankStatement
+        fields = [
+            "id", "cash_bank_account", "cash_bank_account_name", "statement_number",
+            "start_date", "end_date", "opening_balance", "closing_balance",
+            "book_opening_balance", "status", "reconciled_at", "created_at",
+        ]
+        read_only_fields = ["id", "status", "reconciled_at", "created_at"]
+
+    def validate(self, attrs):
+        tenant = self.context["tenant"]
+        bank = attrs["cash_bank_account"]
+        if bank.tenant_id != tenant.id or not bank.is_active:
+            raise serializers.ValidationError({"cash_bank_account": "Choose an active bank account in this tenant."})
+        if attrs["end_date"] < attrs["start_date"]:
+            raise serializers.ValidationError({"end_date": "Statement end date cannot be before start date."})
+        return attrs
+
+    def create(self, validated_data):
+        return BankStatement.objects.create(
+            tenant=self.context["tenant"],
+            created_by=self.context["request"].user,
+            **validated_data,
+        )
+
+
+class BankStatementLineSerializer(serializers.ModelSerializer):
+    status = serializers.CharField(read_only=True)
+    matched_journal_line_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = BankStatementLine
+        fields = [
+            "id", "transaction_date", "description", "reference", "amount",
+            "status", "matched_journal_line_id", "matched_at", "created_at",
+        ]
+        read_only_fields = ["id", "status", "matched_journal_line_id", "matched_at", "created_at"]
+
+    def validate(self, attrs):
+        statement = self.context["statement"]
+        if statement.status != BankStatement.Status.OPEN:
+            raise serializers.ValidationError("Cannot add lines to a reconciled bank statement.")
+        day = attrs["transaction_date"]
+        if not statement.start_date <= day <= statement.end_date:
+            raise serializers.ValidationError({"transaction_date": "Transaction date must fall within the statement period."})
+        if attrs["amount"] == Decimal("0.00"):
+            raise serializers.ValidationError({"amount": "Statement line amount cannot be zero. Use positive for deposits and negative for withdrawals."})
+        return attrs
+
+    def create(self, validated_data):
+        return BankStatementLine.objects.create(statement=self.context["statement"], **validated_data)
