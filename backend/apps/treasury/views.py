@@ -12,6 +12,7 @@ from apps.accounting.models import AccountingAuditEvent, AccountingPeriod, Fisca
 from apps.tenants.models import Tenant
 from apps.sales.models import SalesInvoice
 from apps.purchasing.models import PurchaseInvoice
+from apps.returns.models import CreditNote, PurchaseReturn
 from .models import CashBankAccount, CustomerReceipt, SupplierPayment
 from .permissions import TreasuryManagePermission
 from .serializers import CashBankAccountSerializer, CustomerReceiptSerializer, SupplierPaymentSerializer
@@ -128,14 +129,15 @@ class SupplierPaymentPostView(APIView):
         return Response(SupplierPaymentSerializer(payment).data, status=status.HTTP_200_OK)
 
 
-def _aging_report(tenant, as_of, invoice_model, party_field, invoice_number_field, date_field, due_field, amount_field, payment_model):
+def _aging_report(tenant, as_of, invoice_model, party_field, invoice_number_field, date_field, due_field, amount_field, payment_model, adjustment_model):
     invoices = invoice_model.objects.filter(tenant=tenant, status="posted").select_related(party_field).order_by(due_field, date_field, "id")
     rows = []
     totals = {key: Decimal("0.00") for key in ["current", "1_30", "31_60", "61_90", "over_90", "total"]}
     for invoice in invoices:
         paid = payment_model.objects.filter(tenant=tenant, invoice=invoice, status="posted").aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        credits = adjustment_model.objects.filter(tenant=tenant, original_invoice=invoice, status="posted").aggregate(total=Sum("subtotal"))["total"] or Decimal("0.00")
         invoice_total = getattr(invoice, amount_field)
-        outstanding = (invoice_total - paid).quantize(Decimal("0.01"))
+        outstanding = (invoice_total - paid - credits).quantize(Decimal("0.01"))
         if outstanding <= 0:
             continue
         due_date = getattr(invoice, due_field) or getattr(invoice, date_field)
@@ -154,6 +156,7 @@ def _aging_report(tenant, as_of, invoice_model, party_field, invoice_number_fiel
             "bucket": bucket,
             "invoice_total": str(invoice_total),
             "paid_amount": str(paid),
+            "credit_note_or_return_amount": str(credits),
             "outstanding_amount": str(outstanding),
         })
     return {
@@ -179,7 +182,7 @@ class ReceivablesAgingView(APIView):
 
     def get(self, request, tenant_id):
         tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
-        result = _aging_report(tenant, _report_date(request), SalesInvoice, "customer", "invoice_number", "invoice_date", "due_date", "subtotal", CustomerReceipt)
+        result = _aging_report(tenant, _report_date(request), SalesInvoice, "customer", "invoice_number", "invoice_date", "due_date", "subtotal", CustomerReceipt, CreditNote)
         return Response(result)
 
 
@@ -188,5 +191,5 @@ class PayablesAgingView(APIView):
 
     def get(self, request, tenant_id):
         tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
-        result = _aging_report(tenant, _report_date(request), PurchaseInvoice, "supplier", "supplier_invoice_number", "invoice_date", "due_date", "subtotal", SupplierPayment)
+        result = _aging_report(tenant, _report_date(request), PurchaseInvoice, "supplier", "supplier_invoice_number", "invoice_date", "due_date", "subtotal", SupplierPayment, PurchaseReturn)
         return Response(result)
