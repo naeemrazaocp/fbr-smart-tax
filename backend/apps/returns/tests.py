@@ -40,6 +40,32 @@ class CreditNoteApiTests(SalesApiTests):
         stock = self.client.get(self.inventory_base + "stock-on-hand/")
         self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "9.000")
 
+    def test_multiple_credit_notes_cannot_return_more_than_sold_quantity(self):
+        created = self.client.post(self.base + "invoices/", {
+            "customer": self.customer_id, "warehouse": self.warehouse.id,
+            "invoice_number": "SI-RETURN-03", "invoice_date": "2026-12-14",
+            "revenue_account": self.accounts["4000"].id,
+            "lines": [{"product": self.product.id, "quantity": "1.000", "unit_price": "100.0000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        invoice = SalesInvoice.objects.get(pk=created.data["id"])
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        payload = {
+            "original_invoice": invoice.id, "credit_note_number": "CN-PART-1",
+            "credit_date": "2026-12-14", "return_account": self.accounts["4100"].id,
+            "lines": [{"invoice_line": invoice.lines.get().id, "quantity": "1.000"}],
+        }
+        first = self.client.post(base + "credit-notes/", payload, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        posted = self.client.post(base + f"credit-notes/{first.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        payload["credit_note_number"] = "CN-PART-2"
+        second = self.client.post(base + "credit-notes/", payload, format="json")
+        self.assertEqual(second.status_code, 201, second.data)
+        rejected = self.client.post(base + f"credit-notes/{second.data['id']}/post/")
+        self.assertEqual(rejected.status_code, 400)
+
     def test_credit_note_cannot_return_more_than_original_invoice_quantity(self):
         created = self.client.post(self.base + "invoices/", {
             "customer": self.customer_id, "warehouse": self.warehouse.id,
