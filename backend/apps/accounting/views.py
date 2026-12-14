@@ -137,8 +137,11 @@ class TrialBalanceView(TenantAccountingMixin, APIView):
         tenant = self.get_tenant()
         start_raw = request.query_params.get("start_date")
         end_raw = request.query_params.get("end_date")
-        start_date = parse_date(start_raw) if start_raw else None
-        end_date = parse_date(end_raw) if end_raw else None
+        try:
+            start_date = parse_date(start_raw) if start_raw else None
+            end_date = parse_date(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
         if (start_raw and not start_date) or (end_raw and not end_date):
             raise ValidationError("Dates must use YYYY-MM-DD format.")
         if start_date and end_date and start_date > end_date:
