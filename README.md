@@ -199,3 +199,14 @@ The tenant-scoped Treasury API is available under `/api/v1/tenants/{tenant_id}/t
 - Only Owner, Administrator, and Accountant roles can create or post treasury records; active tenant members can read them.
 
 This first version applies each receipt/payment to one posted invoice, uses pre-tax invoice totals, and does not yet include bank reconciliation, transfers, fees, multi-invoice allocation, or tax handling. See [Treasury Core documentation](docs/treasury-core.md).
+
+
+### Phase 1.19 — Receivables & Payables Aging Reports
+
+The Treasury API now provides:
+- \`GET reports/receivables-aging/?as_of=YYYY-MM-DD\` — posted customer invoices, posted receipts, remaining balances, and aging buckets.
+- \`GET reports/payables-aging/?as_of=YYYY-MM-DD\` — posted supplier invoices, posted payments, remaining balances, and aging buckets.
+- Aging uses due date (or invoice date when no due date is set), grouped into current, 1–30, 31–60, 61–90, and over-90-day buckets.
+- Reports exclude draft invoices and draft receipts/payments, omit fully settled invoices, and remain tenant-scoped.
+
+These reports use the existing single-invoice allocation model and pre-tax invoice totals. Multi-currency, tax-inclusive balances, credit/debit notes, and unapplied payments are not included. See [Treasury Aging documentation](docs/treasury-aging.md).
