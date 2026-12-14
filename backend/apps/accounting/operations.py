@@ -220,9 +220,8 @@ class TrialBalanceExportView(APIView):
                 account=account, entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
             ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
             net = (totals["debit"] or ZERO) - (totals["credit"] or ZERO)
-            debit_normal = account.account_type in (AccountGroup.AccountType.ASSET, AccountGroup.AccountType.EXPENSE)
-            debit_balance = max(net, ZERO) if debit_normal else max(-net, ZERO)
-            credit_balance = max(-net, ZERO) if debit_normal else max(net, ZERO)
+            debit_balance = max(net, ZERO)
+            credit_balance = max(-net, ZERO)
             rows.append((account.code, account.name, account.account_type, debit_balance, credit_balance))
         fmt = request.query_params.get("format", "xlsx").lower()
         if fmt == "xlsx":
