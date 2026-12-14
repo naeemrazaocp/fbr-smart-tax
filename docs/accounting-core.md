@@ -80,8 +80,8 @@ The following controls are available under the same tenant accounting base path:
 | POST | `fiscal-years/{fiscal_year_id}/close/` | Close income/expense balances to a selected retained-earnings equity account |
 | POST | `journals/{entry_id}/reverse/` | Create a new posted journal with debit/credit sides swapped |
 | GET | `audit-trail/` | Read the latest 500 accounting audit events (Owner/Admin/Accountant) |
-| GET | `trial-balance/export/?format=xlsx` | Download Trial Balance as Excel |
-| GET | `trial-balance/export/?format=pdf` | Download Trial Balance as PDF |
+| GET | `trial-balance/export/?export_format=xlsx` | Download Trial Balance as Excel |
+| GET | `trial-balance/export/?export_format=pdf` | Download Trial Balance as PDF |
 
 ### Opening balance controls
 Submit `fiscal_year` and at least two `lines`, each containing an account ID and exactly one positive `debit` or `credit`. The API posts a balanced journal dated on the fiscal-year start date. Only one opening-balance journal is allowed per fiscal year. Ensure the opening balances are approved and reconciled before posting.
