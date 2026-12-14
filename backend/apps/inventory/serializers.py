@@ -1,6 +1,50 @@
 from django.db import transaction
 from rest_framework import serializers
-from .models import Product, ProductCategory, StockMovement, StockMovementLine, Warehouse
+from apps.accounting.models import Account, AccountGroup
+from .models import InventoryAccountMapping, Product, ProductCategory, StockMovement, StockMovementLine, Warehouse
+
+
+class InventoryAccountMappingSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InventoryAccountMapping
+        fields = [
+            "inventory_asset_account", "goods_received_clearing_account",
+            "cost_of_goods_sold_account", "adjustment_gain_account",
+            "adjustment_loss_account", "updated_at",
+        ]
+        read_only_fields = ["updated_at"]
+
+    def validate(self, attrs):
+        tenant = self.context["tenant"]
+        expected_types = {
+            "inventory_asset_account": AccountGroup.AccountType.ASSET,
+            "goods_received_clearing_account": AccountGroup.AccountType.LIABILITY,
+            "cost_of_goods_sold_account": AccountGroup.AccountType.EXPENSE,
+            "adjustment_gain_account": AccountGroup.AccountType.INCOME,
+            "adjustment_loss_account": AccountGroup.AccountType.EXPENSE,
+        }
+        for field, expected_type in expected_types.items():
+            account = attrs.get(field, getattr(self.instance, field, None))
+            if account is None:
+                raise serializers.ValidationError({field: "This account mapping is required."})
+            if account.tenant_id != tenant.id:
+                raise serializers.ValidationError({field: "Account must belong to this tenant."})
+            if not account.is_active or not account.allow_posting:
+                raise serializers.ValidationError({field: "Account must be active and allow posting."})
+            if account.account_type != expected_type:
+                raise serializers.ValidationError({
+                    field: f"Select an account with type '{expected_type}'."
+                })
+        return attrs
+
+    def create(self, validated_data):
+        return InventoryAccountMapping.objects.create(tenant=self.context["tenant"], **validated_data)
+
+    def update(self, instance, validated_data):
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save()
+        return instance
 
 
 class ProductCategorySerializer(serializers.ModelSerializer):
