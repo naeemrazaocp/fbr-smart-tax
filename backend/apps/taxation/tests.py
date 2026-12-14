@@ -3,14 +3,15 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-from apps.accounting.models import Account, AccountGroup
+from apps.accounting.models import Account, AccountGroup, FiscalYear, AccountingPeriod, JournalEntry, JournalLine
 from apps.tenants.models import Membership, Tenant
-from .models import TaxCode, TaxRate
+from .models import TaxAccountMapping, TaxCode, TaxRate
 
 
 class TaxConfigurationApiTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_user(username="tax-owner", email="tax-owner@example.com", password="Strong-pass-123")
+        self.user = user
         self.tenant = Tenant.objects.create(name="Tax Business", slug="tax-business")
         Membership.objects.create(tenant=self.tenant, user=user, role=Membership.Role.OWNER)
         self.client = APIClient()
@@ -49,4 +50,22 @@ class TaxConfigurationApiTests(TestCase):
         response = self.client.post(self.base + "calculate/", {
             "tax_code": other_code.id, "transaction_date": "2026-12-14", "taxable_amount": "100.00",
         }, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_tax_summary_register_and_gl_reconciliation(self):
+        code = TaxCode.objects.create(tenant=self.tenant, code="GST-OUT", name="Output GST", tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES)
+        TaxAccountMapping.objects.create(tax_code=code, account=self.liability)
+        year = FiscalYear.objects.create(tenant=self.tenant, name="FY-2026", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31))
+        period = AccountingPeriod.objects.create(fiscal_year=year, name="December", start_date=date(2026, 12, 1), end_date=date(2026, 12, 31))
+        entry = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=year, period=period, entry_number="TAX-001", entry_date=date(2026, 12, 14), narration="Tax posting", status=JournalEntry.Status.POSTED, created_by=self.user, posted_at=None)
+        JournalLine.objects.create(entry=entry, account=self.liability, credit=Decimal("180.00"), description="Output GST")
+        response = self.client.get(self.base + "reports/summary/?start_date=2026-12-01&end_date=2026-12-31")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["summary"]["output_sales_tax"], "180.00")
+        self.assertEqual(response.data["summary"]["net_sales_tax_payable"], "180.00")
+        self.assertEqual(response.data["tax_codes"][0]["gl_reconciled_balance"], "180.00")
+        self.assertEqual(len(response.data["transaction_register"]), 1)
+
+    def test_tax_report_rejects_invalid_date_range(self):
+        response = self.client.get(self.base + "reports/summary/?start_date=2026-12-31&end_date=2026-12-01")
         self.assertEqual(response.status_code, 400)
