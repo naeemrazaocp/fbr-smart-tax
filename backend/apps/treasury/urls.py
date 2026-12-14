@@ -1,7 +1,23 @@
 from django.urls import path
-from .views import BankStatementLineMatchView, BankStatementLinesView, BankStatementListCreateView, BankStatementReconcileView, CashBankAccountListCreateView, CustomerReceiptListCreateView, CustomerReceiptPostView, SupplierPaymentListCreateView, SupplierPaymentPostView, ReceivablesAgingView, PayablesAgingView
+from .views import (
+    BankStatementLineMatchView,
+    BankStatementLinesView,
+    BankStatementListCreateView,
+    BankStatementReconcileView,
+    CashBankAccountListCreateView,
+    CustomerReceiptListCreateView,
+    CustomerReceiptPostView,
+    SupplierPaymentListCreateView,
+    SupplierPaymentPostView,
+    ReceivablesAgingView,
+    PayablesAgingView,
+)
 
-urlpatterns = [\n    path("bank-statements/", BankStatementListCreateView.as_view(), name="treasury-bank-statements"),\n    path("bank-statements/<int:statement_id>/lines/", BankStatementLinesView.as_view(), name="treasury-bank-statement-lines"),\n    path("bank-statements/<int:statement_id>/lines/<int:line_id>/match/", BankStatementLineMatchView.as_view(), name="treasury-bank-statement-line-match"),\n    path("bank-statements/<int:statement_id>/reconcile/", BankStatementReconcileView.as_view(), name="treasury-bank-statement-reconcile"),
+urlpatterns = [
+    path("bank-statements/", BankStatementListCreateView.as_view(), name="treasury-bank-statements"),
+    path("bank-statements/<int:statement_id>/lines/", BankStatementLinesView.as_view(), name="treasury-bank-statement-lines"),
+    path("bank-statements/<int:statement_id>/lines/<int:line_id>/match/", BankStatementLineMatchView.as_view(), name="treasury-bank-statement-line-match"),
+    path("bank-statements/<int:statement_id>/reconcile/", BankStatementReconcileView.as_view(), name="treasury-bank-statement-reconcile"),
     path("reports/receivables-aging/", ReceivablesAgingView.as_view(), name="treasury-receivables-aging"),
     path("reports/payables-aging/", PayablesAgingView.as_view(), name="treasury-payables-aging"),
     path("cash-bank-accounts/", CashBankAccountListCreateView.as_view(), name="treasury-cash-bank-accounts"),
