@@ -119,6 +119,7 @@ class StockMovementPostView(APIView):
         outgoing_types = (
             StockMovement.MovementType.ISSUE,
             StockMovement.MovementType.ADJUSTMENT_OUT,
+            StockMovement.MovementType.SUPPLIER_RETURN,
         )
         for line in lines:
             product = Product.objects.select_for_update().get(pk=line.product_id, tenant=tenant)
@@ -207,6 +208,12 @@ class StockMovementPostView(APIView):
             elif movement.movement_type == StockMovement.MovementType.ISSUE:
                 debit_account, credit_account = mapping.cost_of_goods_sold_account, mapping.inventory_asset_account
                 narration = f"Inventory issue / cost of goods sold {movement.reference}"
+            elif movement.movement_type == StockMovement.MovementType.CUSTOMER_RETURN:
+                debit_account, credit_account = mapping.inventory_asset_account, mapping.cost_of_goods_sold_account
+                narration = f"Customer sales return {movement.reference}"
+            elif movement.movement_type == StockMovement.MovementType.SUPPLIER_RETURN:
+                debit_account, credit_account = mapping.goods_received_clearing_account, mapping.inventory_asset_account
+                narration = f"Supplier purchase return {movement.reference}"
             elif movement.movement_type == StockMovement.MovementType.ADJUSTMENT_IN:
                 debit_account, credit_account = mapping.inventory_asset_account, mapping.adjustment_gain_account
                 narration = f"Inventory inward adjustment {movement.reference}"
