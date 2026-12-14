@@ -111,3 +111,26 @@ class PurchasingApiTests(TestCase):
         second = self.client.post(self.base + f"invoices/{invoice_id}/post/")
         self.assertEqual(second.status_code, 400)
         self.assertEqual(JournalEntry.objects.filter(tenant=self.tenant, entry_number=f"PUR-{invoice_id}").count(), 1)
+
+
+    def test_purchase_input_tax_is_excluded_from_inventory_cost_and_posted_to_asset(self):
+        from apps.taxation.models import TaxAccountMapping, TaxCode, TaxRate
+        tax_group = AccountGroup.objects.create(tenant=self.tenant, code="GTAXA", name="Input Tax Assets", account_type=AccountGroup.AccountType.ASSET)
+        tax_account = Account.objects.create(tenant=self.tenant, group=tax_group, code="1300", name="Input Tax Receivable", account_type=AccountGroup.AccountType.ASSET)
+        code = TaxCode.objects.create(tenant=self.tenant, code="GST-IN", name="Input GST", tax_type=TaxCode.TaxType.INPUT, applies_to=TaxCode.AppliesTo.PURCHASES)
+        TaxRate.objects.create(tax_code=code, rate=Decimal("18.0000"), effective_from=date(2026, 1, 1))
+        TaxAccountMapping.objects.create(tax_code=code, account=tax_account)
+        response = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "SUP-TAX-001", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "100.0000", "tax_code": code.id}],
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["subtotal"], "1000.00")
+        self.assertEqual(response.data["tax_total"], "180.00")
+        posted = self.client.post(self.base + f"invoices/{response.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        invoice = PurchaseInvoice.objects.get(pk=response.data["id"])
+        self.assertEqual(invoice.stock_movement.journal_entry.lines.get(account=self.accounts["1100"]).debit, Decimal("1000.00"))
+        self.assertEqual(invoice.journal_entry.lines.get(account=self.accounts["2101"]).credit, Decimal("1180.00"))
+        self.assertEqual(invoice.journal_entry.lines.get(account=tax_account).debit, Decimal("180.00"))
