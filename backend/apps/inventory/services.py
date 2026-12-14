@@ -16,6 +16,7 @@ def get_on_hand_quantity(*, tenant, warehouse, product):
             movement__movement_type__in=[
                 StockMovement.MovementType.RECEIPT,
                 StockMovement.MovementType.ADJUSTMENT_IN,
+                StockMovement.MovementType.CUSTOMER_RETURN,
             ],
             then=F("quantity"),
         ),
@@ -50,6 +51,7 @@ def get_weighted_average_cost(*, tenant, warehouse, product):
         if movement_type in (
             StockMovement.MovementType.RECEIPT,
             StockMovement.MovementType.ADJUSTMENT_IN,
+            StockMovement.MovementType.CUSTOMER_RETURN,
         ):
             quantity_on_hand += line.quantity
             inventory_value += line.quantity * line.unit_cost
