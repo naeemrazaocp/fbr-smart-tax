@@ -63,6 +63,28 @@ class Product(models.Model):
         return f"{self.sku} - {self.name}"
 
 
+class InventoryAccountMapping(models.Model):
+    tenant = models.OneToOneField(
+        "tenants.Tenant", on_delete=models.PROTECT, related_name="inventory_account_mapping"
+    )
+    inventory_asset_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, related_name="inventory_asset_mappings"
+    )
+    goods_received_clearing_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, related_name="inventory_grni_mappings"
+    )
+    cost_of_goods_sold_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, related_name="inventory_cogs_mappings"
+    )
+    adjustment_gain_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, related_name="inventory_gain_mappings"
+    )
+    adjustment_loss_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, related_name="inventory_loss_mappings"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class StockMovement(models.Model):
     class MovementType(models.TextChoices):
         RECEIPT = "receipt", "Receipt"
@@ -84,6 +106,10 @@ class StockMovement(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_stock_movements")
     created_at = models.DateTimeField(auto_now_add=True)
     posted_at = models.DateTimeField(null=True, blank=True)
+    journal_entry = models.OneToOneField(
+        "accounting.JournalEntry", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="source_stock_movement",
+    )
 
     class Meta:
         ordering = ["-movement_date", "-id"]
