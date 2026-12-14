@@ -398,6 +398,8 @@ class BankStatementCsvImportView(APIView):
             raise ValidationError({"file": "CSV must use UTF-8 encoding."})
         try:
             reader = csv.DictReader(io.StringIO(content, newline=""))
+            if reader.fieldnames:
+                reader.fieldnames = [header.strip().lower() if header else "" for header in reader.fieldnames]
             headers = set(reader.fieldnames or [])
             missing = sorted(self.REQUIRED_HEADERS - headers)
             if missing:
@@ -433,16 +435,21 @@ class BankStatementCsvImportView(APIView):
             except (ValueError, InvalidOperation, TypeError):
                 errors.append({"row": row_number, "error": "Use YYYY-MM-DD date and a finite non-zero amount with at most 2 decimals; check text lengths and statement dates."})
                 continue
-            fingerprint = (transaction_date, description, reference, amount)
+            fingerprint = (transaction_date, reference, amount, description if not reference else "")
             if fingerprint in seen:
                 errors.append({"row": row_number, "error": "Duplicate transaction row in this CSV."})
                 continue
             seen.add(fingerprint)
-            if BankStatementLine.objects.filter(
-                statement=statement, transaction_date=transaction_date,
-                description=description, reference=reference, amount=amount,
-            ).exists():
-                errors.append({"row": row_number, "error": "This transaction already exists in the statement."})
+            existing = BankStatementLine.objects.filter(
+                statement__cash_bank_account_id=statement.cash_bank_account_id,
+                transaction_date=transaction_date, reference=reference, amount=amount,
+            )
+            if reference:
+                already_imported = existing.exists()
+            else:
+                already_imported = existing.filter(statement=statement, description=description).exists()
+            if already_imported:
+                errors.append({"row": row_number, "error": "This transaction already exists for this bank account."})
                 continue
             parsed.append(BankStatementLine(
                 statement=statement, transaction_date=transaction_date,
