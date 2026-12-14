@@ -11,6 +11,7 @@ from apps.inventory.models import InventoryAccountMapping, StockMovement, StockM
 from apps.inventory.serializers import StockMovementReadSerializer
 from apps.inventory.views import StockMovementPostView
 from apps.tenants.models import Tenant
+from apps.taxation.models import TaxAccountMapping
 from .models import PurchaseInvoice, Supplier
 from .permissions import PurchasingAccessPermission, PurchasingManagePermission
 from .serializers import SupplierSerializer, PurchaseInvoiceCreateSerializer, PurchaseInvoiceReadSerializer
@@ -96,10 +97,24 @@ class PurchaseInvoicePostView(APIView):
             narration=f"Supplier invoice {supplier.name} / {invoice.supplier_invoice_number}"[:500],
             status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal",
         )
-        JournalLine.objects.bulk_create([
+        payable_lines = [
             JournalLine(entry=payable_journal, account=clearing, debit=amount, description="Clear goods received for supplier invoice"),
-            JournalLine(entry=payable_journal, account=payable, credit=amount, description=f"Payable to {supplier.name}"[:240]),
-        ])
+            JournalLine(entry=payable_journal, account=payable, credit=amount + invoice.tax_total, description=f"Payable to {supplier.name}"[:240]),
+        ]
+        tax_by_code = {}
+        for line in invoice.lines.select_related("tax_code").all():
+            if line.tax_code_id and line.tax_amount:
+                tax_by_code[line.tax_code_id] = tax_by_code.get(line.tax_code_id, Decimal("0.00")) + line.tax_amount
+        mappings = TaxAccountMapping.objects.filter(tax_code_id__in=tax_by_code).select_related("account", "tax_code")
+        mapped = {item.tax_code_id: item for item in mappings}
+        if set(tax_by_code) != set(mapped):
+            raise ValidationError("Every purchase tax code must have an input-tax account mapping.")
+        for code_id, tax_amount in tax_by_code.items():
+            mapping_item = mapped[code_id]
+            if mapping_item.account.tenant_id != tenant.id or not mapping_item.account.is_active or not mapping_item.account.allow_posting:
+                raise ValidationError("A purchase tax account mapping is unavailable.")
+            payable_lines.append(JournalLine(entry=payable_journal, account=mapping_item.account, debit=tax_amount, description=f"Input tax {mapping_item.tax_code.code}"))
+        JournalLine.objects.bulk_create(payable_lines)
         invoice.status = PurchaseInvoice.Status.POSTED
         invoice.stock_movement = movement
         invoice.journal_entry = payable_journal
