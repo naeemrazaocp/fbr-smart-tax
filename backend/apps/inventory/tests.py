@@ -1,8 +1,10 @@
 from datetime import date
 from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
+
 from apps.tenants.models import Membership, Tenant
 from .models import Product, StockMovement, Warehouse
 
@@ -34,7 +36,7 @@ class InventoryApiTests(TestCase):
         self.client.force_authenticate(self.user)
         self.base = f"/api/v1/tenants/{self.tenant.id}/inventory/"
 
-    def create_movement(self, reference, movement_type, quantity, product=None):
+    def create_movement(self, reference, movement_type, quantity, product=None, unit_cost="12.5000"):
         return self.client.post(
             self.base + "movements/",
             {
@@ -46,23 +48,58 @@ class InventoryApiTests(TestCase):
                 "lines": [{
                     "product": (product or self.product).id,
                     "quantity": str(quantity),
-                    "unit_cost": "12.5000",
+                    "unit_cost": str(unit_cost),
                 }],
             },
             format="json",
         )
 
-    def test_receipt_post_updates_stock_on_hand(self):
-        response = self.create_movement("GRN-001", StockMovement.MovementType.RECEIPT, "12.000")
+    def post_movement(self, response):
         self.assertEqual(response.status_code, 201, response.data)
-        movement_id = response.data["id"]
-        posted = self.client.post(self.base + f"movements/{movement_id}/post/")
-        self.assertEqual(posted.status_code, 200, posted.data)
-        self.assertEqual(posted.data["status"], StockMovement.Status.POSTED)
+        result = self.client.post(self.base + f"movements/{response.data['id']}/post/")
+        self.assertEqual(result.status_code, 200, result.data)
+        return result
+
+    def test_receipt_post_updates_stock_on_hand_and_valuation(self):
+        receipt = self.post_movement(self.create_movement(
+            "GRN-001", StockMovement.MovementType.RECEIPT, "12.000", unit_cost="10.0000"
+        ))
+        self.assertEqual(receipt.data["status"], StockMovement.Status.POSTED)
         stock = self.client.get(self.base + "stock-on-hand/")
         self.assertEqual(stock.status_code, 200)
-        self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "12.000")
-        self.assertFalse(stock.data["results"][0]["is_below_reorder_level"])
+        row = stock.data["results"][0]
+        self.assertEqual(row["quantity_on_hand"], "12.000")
+        self.assertEqual(row["average_unit_cost"], "10.0000")
+        self.assertEqual(row["inventory_value"], "120.00")
+        self.assertFalse(row["is_below_reorder_level"])
+
+    def test_moving_weighted_average_updates_after_receipt_and_outgoing_issue(self):
+        self.post_movement(self.create_movement(
+            "GRN-AVG-1", StockMovement.MovementType.RECEIPT, "10.000", unit_cost="10.0000"
+        ))
+        self.post_movement(self.create_movement(
+            "GRN-AVG-2", StockMovement.MovementType.RECEIPT, "10.000", unit_cost="20.0000"
+        ))
+        issue = self.post_movement(self.create_movement(
+            "ISS-AVG-1", StockMovement.MovementType.ISSUE, "5.000", unit_cost="0.0000"
+        ))
+        self.assertEqual(issue.data["lines"][0]["unit_cost"], "15.0000")
+        stock = self.client.get(self.base + "stock-on-hand/")
+        row = stock.data["results"][0]
+        self.assertEqual(row["quantity_on_hand"], "15.000")
+        self.assertEqual(row["average_unit_cost"], "15.0000")
+        self.assertEqual(row["inventory_value"], "225.00")
+
+    def test_adjustment_out_uses_weighted_average_cost(self):
+        self.post_movement(self.create_movement(
+            "GRN-ADJ", StockMovement.MovementType.RECEIPT, "4.000", unit_cost="8.2500"
+        ))
+        adjustment = self.post_movement(self.create_movement(
+            "ADJ-OUT", StockMovement.MovementType.ADJUSTMENT_OUT, "1.000", unit_cost="0.0000"
+        ))
+        self.assertEqual(adjustment.data["lines"][0]["unit_cost"], "8.2500")
+        stock = self.client.get(self.base + "stock-on-hand/")
+        self.assertEqual(stock.data["results"][0]["inventory_value"], "24.75")
 
     def test_issue_cannot_reduce_stock_below_zero(self):
         response = self.create_movement("ISS-001", StockMovement.MovementType.ISSUE, "1.000")
@@ -74,13 +111,8 @@ class InventoryApiTests(TestCase):
         self.assertEqual(movement.status, StockMovement.Status.DRAFT)
 
     def test_issue_after_receipt_reduces_stock(self):
-        receipt = self.create_movement("GRN-002", StockMovement.MovementType.RECEIPT, "10.000")
-        self.assertEqual(receipt.status_code, 201, receipt.data)
-        self.client.post(self.base + f"movements/{receipt.data['id']}/post/")
-        issue = self.create_movement("ISS-002", StockMovement.MovementType.ISSUE, "3.000")
-        self.assertEqual(issue.status_code, 201, issue.data)
-        posted = self.client.post(self.base + f"movements/{issue.data['id']}/post/")
-        self.assertEqual(posted.status_code, 200, posted.data)
+        self.post_movement(self.create_movement("GRN-002", StockMovement.MovementType.RECEIPT, "10.000"))
+        self.post_movement(self.create_movement("ISS-002", StockMovement.MovementType.ISSUE, "3.000"))
         stock = self.client.get(self.base + "stock-on-hand/")
         self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "7.000")
 
