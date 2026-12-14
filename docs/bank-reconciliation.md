@@ -21,3 +21,12 @@ A statement remains open when the book closing balance differs from the bank clo
 All records are tenant-scoped. Only posted journal lines on the selected bank GL account can be matched. Amounts must match exactly; deposits are debit-positive and withdrawals are credit-negative from the bank book's perspective. Statement lines cannot be edited after matching by this API, and reconciled statements cannot accept additional lines.
 
 This phase supports manual statement-line entry; CSV/OFX/MT940 import, bank feeds, automatic fuzzy matching, transfers, bank fees, and automated adjustment journals remain future work. Investigate differences and post reviewed correcting journals through the accounting workflow rather than changing posted records.
+
+
+## CSV import — Phase 1.26
+
+Upload a UTF-8 CSV to `POST /api/v1/tenants/{tenant_id}/treasury/bank-statements/{statement_id}/import-csv/` as multipart form data with the file field named `file`.
+
+Required headers: `transaction_date,description,reference,amount`. Dates use `YYYY-MM-DD`; deposits are positive and withdrawals negative. Amounts must be non-zero with at most two decimal places. Files are limited to 2 MB and 5,000 rows; dates must fall within the statement period.
+
+The import is all-or-nothing: if any row is invalid or duplicated, the API returns row-level errors and imports no rows. Exact duplicate transactions already in the same statement and duplicates within the uploaded file are rejected. Only open statements can receive imports. The CSV is parsed in memory and is not retained.
