@@ -91,3 +91,56 @@ class SupplierPayment(models.Model):
             models.UniqueConstraint(fields=["tenant", "payment_number"], name="uq_supplier_payment_number"),
             models.CheckConstraint(condition=Q(amount__gt=0), name="ck_supplier_payment_amount_positive"),
         ]
+
+
+class BankStatement(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        RECONCILED = "reconciled", "Reconciled"
+
+    tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT, related_name="bank_statements")
+    cash_bank_account = models.ForeignKey(CashBankAccount, on_delete=models.PROTECT, related_name="statements")
+    statement_number = models.CharField(max_length=60)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    opening_balance = models.DecimalField(max_digits=18, decimal_places=2)
+    closing_balance = models.DecimalField(max_digits=18, decimal_places=2)
+    book_opening_balance = models.DecimalField(max_digits=18, decimal_places=2)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    reconciled_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="created_bank_statements")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-end_date", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "statement_number"], name="uq_bank_statement_tenant_number"),
+            models.CheckConstraint(condition=Q(end_date__gte=models.F("start_date")), name="ck_bank_statement_dates"),
+        ]
+
+    def clean(self):
+        if self.cash_bank_account_id and self.tenant_id and self.cash_bank_account.tenant_id != self.tenant_id:
+            raise ValidationError({"cash_bank_account": "Bank account must belong to this tenant."})
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "Statement end date cannot be before start date."})
+
+
+class BankStatementLine(models.Model):
+    statement = models.ForeignKey(BankStatement, on_delete=models.PROTECT, related_name="lines")
+    transaction_date = models.DateField()
+    description = models.CharField(max_length=240, blank=True)
+    reference = models.CharField(max_length=120, blank=True)
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+    matched_journal_line = models.OneToOneField("accounting.JournalLine", null=True, blank=True, on_delete=models.PROTECT, related_name="bank_statement_match")
+    matched_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["transaction_date", "id"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(amount=0), name="ck_bank_statement_line_nonzero"),
+        ]
+
+    @property
+    def status(self):
+        return "matched" if self.matched_journal_line_id else "unmatched"
