@@ -75,3 +75,8 @@ For backward compatibility, tenants without an account mapping can still use qua
 - Posted movements are immutable through the API.
 
 This implementation does not yet include supplier invoices, customer sales documents, purchase/sales returns, warehouse transfers, GST/FBR tax calculations, landed costs, FIFO valuation, or valuation rebuilds. The goods-received clearing account is a control account; matching it to supplier invoices/payables is a later purchase workflow. Reconcile inventory valuation to the general ledger before using reports for statutory filings.
+
+
+### Return movement types
+
+Phase 1.20 adds \`customer_return\` (increases stock and reverses COGS at the original sale cost) and \`supplier_return\` (decreases stock at current moving weighted-average cost and clears goods-received clearing). These movement types are created by the Returns API rather than by direct manual movement creation.
