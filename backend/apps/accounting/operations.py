@@ -223,7 +223,7 @@ class TrialBalanceExportView(APIView):
             debit_balance = max(net, ZERO)
             credit_balance = max(-net, ZERO)
             rows.append((account.code, account.name, account.account_type, debit_balance, credit_balance))
-        fmt = request.query_params.get("format", "xlsx").lower()
+        fmt = request.query_params.get("export_format", "xlsx").lower()
         if fmt == "xlsx":
             from openpyxl import Workbook
             workbook = Workbook()
