@@ -59,13 +59,12 @@ class SalesApiTests(TestCase):
         AccountingPeriod.objects.create(
             fiscal_year=year, name="December 2026", start_date=date(2026, 12, 1), end_date=date(2026, 12, 31)
         )
-        self.client.post(self.inventory_base + "movements/", {
+        receipt = self.client.post(self.inventory_base + "movements/", {
             "warehouse": self.warehouse.id, "movement_type": "receipt", "reference": "OPENING-GRN",
             "movement_date": "2026-12-14", "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "100.0000"}],
         }, format="json")
-        receipt = self.client.get(self.inventory_base + "movements/")
-        movement_id = receipt.data["results"][0]["id"]
-        self.client.post(self.inventory_base + f"movements/{movement_id}/post/")
+        self.assertEqual(receipt.status_code, 201, receipt.data)
+        self.client.post(self.inventory_base + f"movements/{receipt.data['id']}/post/")
         customer = self.client.post(self.base + "customers/", {
             "code": "CUS-001", "name": "Test Customer", "receivable_account": self.accounts["1200"].id,
         }, format="json")
