@@ -1,6 +1,4 @@
 from decimal import Decimal, ROUND_HALF_UP
-
-from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -11,7 +9,7 @@ from rest_framework.views import APIView
 
 from apps.accounting.models import AccountGroup, AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
 from apps.tenants.models import Tenant
-from .models import Product, ProductCategory, StockMovement, Warehouse
+from .models import InventoryAccountMapping, Product, ProductCategory, StockMovement, StockMovementLine, Warehouse
 from .permissions import InventoryAccessPermission, InventorySetupPermission
 from .serializers import (
     InventoryAccountMappingSerializer,
