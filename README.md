@@ -102,12 +102,9 @@ Invitation tokens are random, stored only as SHA-256 digests, expire after seven
 
 ## Verification and production readiness
 
-Follow [the frontend and API integration checklist](docs/frontend-integration-checklist.md) to test registration, token refresh, workspaces, team roles, and invitations locally.
+GitHub Actions workflow run [#109](https://github.com/naeemrazaocp/fbr-smart-tax/actions/runs/49354263536) passed on commit `50b35a1`: Django system checks, migrations, automated backend tests, and the React TypeScript/Vite production build all succeeded. This verifies that commit in CI; it does not replace local integration testing or a production-readiness review.
 
-GitHub Actions is configured to run Django checks, backend tests, and a frontend TypeScript/Vite production build. A successful CI run and a local frontend production build have **not yet been verified**. Run `npm run build` in `frontend/` and check the GitHub Actions result before treating the frontend as release-ready.
-
-This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
-
+This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify committed database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
 
 ## Phase 1.9 — Accounting Core
 
@@ -123,7 +120,7 @@ The tenant-scoped Accounting Core is available under `/api/v1/tenants/{tenant_id
 
 All accounting reads require active tenant membership. Setup writes and journal creation/posting require Owner, Administrator, or Accountant membership. Journal lines use Decimal amounts, must balance, and cannot cross tenant boundaries. Posted entries cannot be edited through the API; use a correcting journal entry.
 
-See [Accounting Core documentation](docs/accounting-core.md) for payload guidance and verification commands. CI now generates the accounting app's initial migrations before running tests. Migration files still need to be generated and reviewed in the development environment before production deployment.
+See [Accounting Core documentation](docs/accounting-core.md) for payload guidance and verification commands. CI currently generates the accounting app's initial migrations before running tests. Migration files still need to be generated and reviewed in the development environment before production deployment.
 
 ### Phase 1.10 — Financial Statements
 
@@ -135,7 +132,6 @@ The Accounting API now also exposes:
 - `GET reports/cash-flow/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` — cash movement by operating, investing, financing, and unclassified categories.
 
 Reports are tenant-scoped and use posted journal entries only. Configure cash/bank accounts with `is_cash_account=true` and assign cash-flow categories to counterpart accounts for better cash-flow classification. Mixed or untagged journal categories remain unclassified. See [Accounting Core documentation](docs/accounting-core.md) for assumptions and limitations.
-
 
 ### Phase 1.11 — Accounting controls and exports
 
