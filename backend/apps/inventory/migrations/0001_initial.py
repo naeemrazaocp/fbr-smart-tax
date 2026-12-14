@@ -61,7 +61,7 @@ class Migration(migrations.Migration):
                     models.UniqueConstraint(fields=("tenant", "sku"), name="uq_product_tenant_sku"),
                     models.CheckConstraint(condition=models.Q(("reorder_level__gte", 0)), name="ck_product_reorder_nonnegative"),
                 ],
-                "indexes": [models.Index(fields=["tenant", "is_active", "sku"], name="inventory__tenant__9a19d8_idx")],
+                "indexes": [models.Index(fields=["tenant", "is_active", "sku"], name="inventory_p_tenant__1047f3_idx")],
             },
         ),
         migrations.CreateModel(
@@ -82,7 +82,7 @@ class Migration(migrations.Migration):
             options={
                 "ordering": ["-movement_date", "-id"],
                 "constraints": [models.UniqueConstraint(fields=("tenant", "reference"), name="uq_stock_movement_tenant_ref")],
-                "indexes": [models.Index(fields=["tenant", "warehouse", "movement_date", "status"], name="inventory__tenant__5d3b1e_idx")],
+                "indexes": [models.Index(fields=["tenant", "warehouse", "movement_date", "status"], name="inventory_s_tenant__ecf4ad_idx")],
             },
         ),
         migrations.CreateModel(
