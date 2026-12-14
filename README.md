@@ -160,4 +160,4 @@ The initial tenant-scoped inventory foundation is available under `/api/v1/tenan
 - Role separation: Owners, Administrators, and Accountants manage master data; Staff can record and post stock movements.
 - Tenant-scoped querysets, membership checks, and cross-tenant reference validation.
 
-See [Inventory Core documentation](docs/inventory-core.md) for endpoints, request payloads, and current limitations. This phase tracks quantities only; inventory valuation, purchase/sales documents, warehouse transfers, tax handling, and automatic accounting journal integration remain future phases.
+Phase 1.14 adds moving weighted-average valuation: posted receipts/inward adjustments add value at entered cost, while issues/outward adjustments are costed at the current average. The stock-on-hand endpoint now includes average unit cost and inventory value. Automatic general-ledger journal integration, purchase/sales documents, warehouse transfers, and tax handling remain future phases. See [Inventory Core documentation](docs/inventory-core.md) for assumptions and limitations.
