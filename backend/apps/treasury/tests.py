@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 from apps.accounting.models import Account, AccountGroup
-from apps.treasury.models import CashBankAccount, CustomerReceipt
+from apps.treasury.models import BankStatement, BankStatementLine, CashBankAccount, CustomerReceipt
 from apps.sales.tests import SalesApiTests
 from apps.purchasing.tests import PurchasingApiTests
 
