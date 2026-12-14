@@ -79,6 +79,7 @@ def get_stock_balances(*, tenant, warehouse_id=None, product_id=None):
             movement__movement_type__in=[
                 StockMovement.MovementType.RECEIPT,
                 StockMovement.MovementType.ADJUSTMENT_IN,
+                StockMovement.MovementType.CUSTOMER_RETURN,
             ],
             then=F("quantity"),
         ),
