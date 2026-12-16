@@ -1,5 +1,5 @@
 from django.urls import path
-from .reports import ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
+from .reports import ComparativeBalanceSheetView, ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
 from .operations import FinancialStatementsDocumentExportView, GeneralLedgerDocumentExportView, AccountLedgerDocumentExportView, AccountLedgerExportView, GeneralLedgerExportView, AccountingAuditTrailExportView, AccountingAuditTrailView, FiscalYearCloseView, OpeningBalanceView, ReverseJournalView, TrialBalanceExportView
 from .views import (
     AccountGroupListCreateView, AccountListCreateView, AccountingPeriodListCreateView,
@@ -28,6 +28,7 @@ urlpatterns = [
     path("accounts/<int:account_id>/ledger/", AccountLedgerView.as_view(), name="account-ledger"),
     path("reports/profit-and-loss/", ProfitAndLossView.as_view(), name="profit-and-loss"),
     path("reports/comparative-profit-and-loss/", ComparativeProfitAndLossView.as_view(), name="comparative-profit-and-loss"),
+    path("reports/comparative-balance-sheet/", ComparativeBalanceSheetView.as_view(), name="comparative-balance-sheet"),
     path("reports/balance-sheet/", BalanceSheetView.as_view(), name="balance-sheet"),
     path("reports/cash-flow/", CashFlowStatementView.as_view(), name="cash-flow-statement"),
     path("reports/document-export/", FinancialStatementsDocumentExportView.as_view(), name="financial-statements-document-export"),
