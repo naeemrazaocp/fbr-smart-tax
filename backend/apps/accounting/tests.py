@@ -385,3 +385,44 @@ class AccountingApiTests(TestCase):
         foreign_url = f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.capital.id + 99999}/ledger/"
         missing = self.client.get(foreign_url)
         self.assertEqual(missing.status_code, 403)
+
+
+    def test_general_ledger_filters_posted_lines_by_date_and_tenant(self):
+        before = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-BEFORE", entry_date=date(2026, 12, 2),
+            narration="Before range", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=before, account=self.cash, debit=Decimal("80.00"))
+        JournalLine.objects.create(entry=before, account=self.capital, credit=Decimal("80.00"))
+        within = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-WITHIN", entry_date=date(2026, 12, 12),
+            narration="Within range", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=within, account=self.cash, debit=Decimal("45.00"))
+        JournalLine.objects.create(entry=within, account=self.capital, credit=Decimal("45.00"))
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-DRAFT", entry_date=date(2026, 12, 14),
+            narration="Draft excluded", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("700.00"))
+
+        response = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/",
+            {"start_date": "2026-12-10", "end_date": "2026-12-31"},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data["entries"]), 2)
+        self.assertEqual({row["entry_number"] for row in response.data["entries"]}, {"GL-WITHIN"})
+        self.assertEqual(sum((Decimal(row["debit"]) for row in response.data["entries"])), Decimal("45.00"))
+
+        invalid = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/",
+            {"start_date": "2026-13-01"},
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/")
+        self.assertEqual(forbidden.status_code, 403)
