@@ -13,6 +13,8 @@ type MatchSuggestion = { journal_line: number; entry_number: string; entry_date:
 type ProfitLossReport = { total_income: string; total_expenses: string; net_profit: string; income: { code: string; name: string; amount: string }[]; expenses: { code: string; name: string; amount: string }[] };
 type BalanceSheetReport = { total_assets: string; total_liabilities: string; total_equity: string; current_and_accumulated_earnings: string; total_liabilities_and_equity: string; is_balanced: boolean; assets: { code: string; name: string; balance: string }[]; liabilities: { code: string; name: string; balance: string }[]; equity: { code: string; name: string; balance: string }[] };
 type CashFlowReport = { opening_cash_and_bank: string; operating_cash_flow: string; investing_cash_flow: string; financing_cash_flow: string; unclassified_cash_flow: string; net_change_in_cash: string; closing_cash_and_bank: string; classification_note: string };
+type AuditEvent = { id: number; actor: number | null; actor_email: string | null; action: string; object_type: string; object_id: string; metadata: Record<string, unknown>; created_at: string };
+type AuditTrailPage = { count: number; limit: number; offset: number; results: AuditEvent[] };
 
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
@@ -110,10 +112,22 @@ function App() {
   const [balanceSheetReport, setBalanceSheetReport] = useState<BalanceSheetReport | null>(null);
   const [cashFlowReport, setCashFlowReport] = useState<CashFlowReport | null>(null);
   const [reportsBusy, setReportsBusy] = useState(false);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditCount, setAuditCount] = useState(0);
+  const [auditAction, setAuditAction] = useState("");
+  const [auditObjectType, setAuditObjectType] = useState("");
+  const [auditObjectId, setAuditObjectId] = useState("");
+  const [auditStartDate, setAuditStartDate] = useState("");
+  const [auditEndDate, setAuditEndDate] = useState("");
+  const [auditOffset, setAuditOffset] = useState(0);
+  const [auditBusy, setAuditBusy] = useState(false);
+  const auditPageSize = 25;
+
 
   const selected = useMemo(() => memberships.find((m) => m.tenant.id === selectedId) || memberships[0], [memberships, selectedId]);
   const canManage = selected?.role === "owner" || selected?.role === "admin";
   const canManageTreasury = canManage || selected?.role === "accountant";
+  const canViewAudit = canManageTreasury;
   const isOwner = selected?.role === "owner";
 
   const reportError = (e: unknown) => {
@@ -223,6 +237,37 @@ function App() {
       await loadBankStatements(tokens.access, selected.tenant.id);
     } catch (e) { reportError(e); }
     finally { setBankBusy(false); }
+  }
+
+  async function loadAuditTrail(event?: FormEvent<HTMLFormElement>, nextOffset = 0) {
+    event?.preventDefault();
+    if (!tokens || !selected || !canViewAudit) return;
+    if (auditStartDate && auditEndDate && auditStartDate > auditEndDate) {
+      setError("Audit start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setAuditBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ limit: String(auditPageSize), offset: String(nextOffset) });
+    if (auditAction.trim()) params.set("action", auditAction.trim());
+    if (auditObjectType.trim()) params.set("object_type", auditObjectType.trim());
+    if (auditObjectId.trim()) params.set("object_id", auditObjectId.trim());
+    if (auditStartDate) params.set("start_date", auditStartDate);
+    if (auditEndDate) params.set("end_date", auditEndDate);
+    try {
+      const page = await api<AuditTrailPage>(`/tenants/${selected.tenant.id}/accounting/audit-trail/?${params.toString()}`, tokens.access);
+      setAuditEvents(page.results);
+      setAuditCount(page.count);
+      setAuditOffset(page.offset);
+      setNotice("Audit trail loaded. Events are displayed newest first.");
+    } catch (e) { reportError(e); }
+    finally { setAuditBusy(false); }
+  }
+
+  function clearAuditFilters() {
+    setAuditAction(""); setAuditObjectType(""); setAuditObjectId("");
+    setAuditStartDate(""); setAuditEndDate("");
+    setAuditEvents([]); setAuditCount(0); setAuditOffset(0);
   }
 
   async function loadFinancialReports(event: FormEvent<HTMLFormElement>) {
@@ -395,6 +440,25 @@ function App() {
               <p className="muted">Management reports only. Cash-flow classification depends on the categories assigned to counterpart GL accounts; unclassified amounts are shown separately.</p>
             </>}
           </section>
+
+          {canViewAudit && <section className="panel audit-panel">
+            <div className="panel-heading"><div><p className="eyebrow">GOVERNANCE · PHASE 1.30</p><h2>Accounting audit trail</h2></div><span className="count-chip">{auditCount} matching events</span></div>
+            <form className="audit-filters" onSubmit={(event) => loadAuditTrail(event, 0)}>
+              <label>Action<input value={auditAction} onChange={(e) => setAuditAction(e.target.value)} placeholder="e.g. journal_reversed" /></label>
+              <label>Object type<input value={auditObjectType} onChange={(e) => setAuditObjectType(e.target.value)} placeholder="e.g. JournalEntry" /></label>
+              <label>Object ID<input value={auditObjectId} onChange={(e) => setAuditObjectId(e.target.value)} placeholder="Record ID" /></label>
+              <label>From date<input type="date" value={auditStartDate} onChange={(e) => setAuditStartDate(e.target.value)} /></label>
+              <label>To date<input type="date" value={auditEndDate} onChange={(e) => setAuditEndDate(e.target.value)} /></label>
+              <div className="audit-filter-actions"><button className="button button-primary" disabled={auditBusy}>{auditBusy ? "Searching…" : "Search audit trail"}</button><button type="button" className="button button-ghost" disabled={auditBusy} onClick={clearAuditFilters}>Clear filters</button></div>
+            </form>
+            {auditEvents.length === 0 ? <p className="empty-state">Search to view audit events. Access is limited to Owners, Administrators, and Accountants.</p> : <>
+              <div className="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Record</th><th>Performed by</th><th>Metadata</th></tr></thead><tbody>
+                {auditEvents.map((event) => <tr key={event.id}><td><strong>{new Date(event.created_at).toLocaleString()}</strong><small>Event #{event.id}</small></td><td><span className="audit-action">{event.action}</span></td><td>{event.object_type}<small>ID: {event.object_id}</small></td><td>{event.actor_email || (event.actor ? `User #${event.actor}` : "System")}</td><td><code className="audit-metadata">{JSON.stringify(event.metadata)}</code></td></tr>)}
+              </tbody></table></div>
+              <div className="audit-pagination"><span className="muted">Showing {auditOffset + 1}–{Math.min(auditOffset + auditEvents.length, auditCount)} of {auditCount}</span><div><button className="button button-small button-ghost" disabled={auditBusy || auditOffset === 0} onClick={() => loadAuditTrail(undefined, Math.max(0, auditOffset - auditPageSize))}>Previous</button><button className="button button-small button-ghost" disabled={auditBusy || auditOffset + auditPageSize >= auditCount} onClick={() => loadAuditTrail(undefined, auditOffset + auditPageSize)}>Next</button></div></div>
+            </>}
+            <p className="muted">Read-only audit history. Filters are applied within the active workspace; event metadata is displayed as recorded.</p>
+          </section>}
 
           <section className="panel bank-panel">
               <div className="panel-heading"><div><p className="eyebrow">TREASURY · PHASE 1.27</p><h2>Bank reconciliation</h2></div><span className="count-chip">{bankStatements.length} statements</span></div>
