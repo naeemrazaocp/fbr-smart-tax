@@ -339,3 +339,8 @@ The account ledger now supports formatted Excel and printable PDF downloads for 
 ### Phase 1.38 — General Ledger Excel and PDF Export
 
 The workspace-wide General Ledger now supports formatted Excel and printable PDF downloads in addition to CSV. Exports respect the selected date range, include posted journal lines and debit/credit totals, and exclude drafts. See [Accounting Core documentation](docs/accounting-core.md).
+
+
+### Phase 1.39 — Financial Statement Excel and PDF Export
+
+The Financial Reporting Center now exports Profit & Loss, Balance Sheet, and Cash Flow together as a formatted Excel workbook (three worksheets) or printable PDF. Downloads use the selected reporting period and reuse the existing posted-journal-only report calculations. Both dates are required; tenant membership and date validation apply. These are read-only management reports, not statutory financial statements or FBR filings. See [Financial Reporting Center](docs/financial-reporting-center.md#financial-statement-downloads--phase-139).
