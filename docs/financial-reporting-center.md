@@ -65,3 +65,12 @@ The viewer calls:
 `GET /api/v1/tenants/{tenant_id}/accounting/general-ledger/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Dates are optional and must be valid `YYYY-MM-DD` values; the start date cannot follow the end date. The endpoint is tenant-scoped and requires active tenant membership. Only posted journal entries are included. This is a read-only management report; it does not create or change accounting records.
+
+
+## Financial statement downloads — Phase 1.39
+
+After generating all three reports for a selected period, use **Export Excel** or **Export PDF**. The tenant-scoped export endpoint is:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/document-export/?export_format=xlsx&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Use `export_format=pdf` for a printable landscape PDF. Both dates are required. Excel contains separate Profit and Loss, Balance Sheet, and Cash Flow worksheets; PDF combines the same management reports. Calculations are reused from the existing financial statement endpoints, so posted-entry-only rules and cash-flow classification behavior remain consistent. This export does not create or modify accounting records and is not a statutory FBR filing or a full IAS 7 indirect-method statement.
