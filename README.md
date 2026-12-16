@@ -349,3 +349,8 @@ The Financial Reporting Center now exports Profit & Loss, Balance Sheet, and Cas
 ### Phase 1.40 — Comparative Profit & Loss
 
 Added current-versus-previous equal-length period comparison to the Financial Reporting Center. Displays income, expenses, net profit, and account-level variance amounts and percentages. Only posted entries are included; percentage variance is null where the previous-period amount is zero. The API requires a valid start/end date range and is tenant-scoped and read-only. See [Financial Reporting Center](docs/financial-reporting-center.md#comparative-profit--loss--phase-140).
+
+
+### Phase 1.41 — Comparative Balance Sheet
+
+Added a year-over-year Balance Sheet comparison at the selected as-of date against the same calendar date one year earlier. Includes Assets, Liabilities, Equity and account-level balances with absolute and percentage variance. Leap-day dates map to February 28 in the prior non-leap year; zero prior balances have no percentage variance. Tenant-scoped, posted-entry-only and read-only. See [Financial Reporting Center](docs/financial-reporting-center.md#comparative-balance-sheet--phase-141).
