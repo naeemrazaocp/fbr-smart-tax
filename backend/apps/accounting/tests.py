@@ -655,3 +655,39 @@ class AccountingApiTests(TestCase):
         self.client.force_authenticate(self.other)
         forbidden = self.client.get(url, {"export_format": "pdf"})
         self.assertEqual(forbidden.status_code, 403)
+
+
+    def test_financial_statements_excel_and_pdf_exports_are_tenant_scoped_and_validate_dates(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/document-export/"
+        params = {"start_date": "2026-12-01", "end_date": "2026-12-31"}
+
+        xlsx = self.client.get(url, {**params, "export_format": "xlsx"})
+        self.assertEqual(xlsx.status_code, 200, getattr(xlsx, "data", None))
+        self.assertIn("spreadsheetml", xlsx["Content-Type"])
+        self.assertIn("financial-statements.xlsx", xlsx["Content-Disposition"])
+        workbook = load_workbook(BytesIO(xlsx.content), data_only=True)
+        self.assertEqual(workbook.sheetnames, ["Profit and Loss", "Balance Sheet", "Cash Flow"])
+        self.assertEqual(workbook["Profit and Loss"]["A1"].value, "Profit & Loss")
+        self.assertEqual(workbook["Balance Sheet"]["A1"].value, "Balance Sheet")
+        self.assertEqual(workbook["Cash Flow"]["A1"].value, "Cash Flow Statement")
+
+        pdf = self.client.get(url, {**params, "export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200, getattr(pdf, "data", None))
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertIn("financial-statements.pdf", pdf["Content-Disposition"])
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertGreater(len(pdf.content), 500)
+
+        invalid = self.client.get(url, {"start_date": "2026-13-01", "end_date": "2026-12-31"})
+        self.assertEqual(invalid.status_code, 400)
+        reversed_dates = self.client.get(url, {"start_date": "2026-12-31", "end_date": "2026-12-01"})
+        self.assertEqual(reversed_dates.status_code, 400)
+        missing_dates = self.client.get(url, {"start_date": "2026-12-01"})
+        self.assertEqual(missing_dates.status_code, 400)
+
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {**params, "export_format": "pdf"})
+        self.assertEqual(forbidden.status_code, 403)
