@@ -280,3 +280,9 @@ CSV/OFX/MT940 imports, bank feeds, automatic fuzzy matching, fees, and adjustmen
 ### Phase 1.26 — Bank Statement CSV Import
 
 Bank statements can now import UTF-8 CSV transaction rows through the Treasury API. The import validates required columns, dates, signed non-zero amounts, decimal precision, file/row limits, statement period, and duplicate transactions. Imports are all-or-nothing; invalid or duplicate rows reject the entire file. Raw CSV files are parsed in memory and not stored. See [Bank Reconciliation documentation](docs/bank-reconciliation.md).
+
+
+
+### Phase 1.27 — Bank Reconciliation Dashboard & Suggested Matching
+
+The Treasury workspace now exposes statement-level reconciliation metrics, matched/unmatched counts, bank/book movement and closing-balance differences. It also suggests unused posted GL journal lines only when tenant, bank account, statement period, and exact signed amount match. Reference similarity is a ranking hint, not a matching rule. Users must explicitly approve each match; no automatic matching or journal posting occurs. See [Bank Reconciliation](docs/bank-reconciliation.md).
