@@ -422,6 +422,10 @@ class AccountLedgerDocumentExportView(APIView):
             rows.append((line.entry.entry_date.isoformat(), line.entry.entry_number,
                          line.entry.narration, line.description, line.debit, line.credit, running))
 
+        def safe_excel_text(value):
+            value = "" if value is None else str(value)
+            return "'" + value if value.startswith(("=", "+", "-", "@", "\\t", "\\r")) else value
+
         fmt = request.query_params.get("export_format", "xlsx").lower()
         if fmt == "xlsx":
             from openpyxl import Workbook
@@ -431,8 +435,8 @@ class AccountLedgerDocumentExportView(APIView):
             workbook = Workbook()
             sheet = workbook.active
             sheet.title = "Account Ledger"
-            sheet.append(["Account Code", account.code])
-            sheet.append(["Account Name", account.name])
+            sheet.append(["Account Code", safe_excel_text(account.code)])
+            sheet.append(["Account Name", safe_excel_text(account.name)])
             sheet.append(["Period Start", start_raw or "All available"])
             sheet.append(["Period End", end_raw or "All available"])
             sheet.append([])
@@ -441,7 +445,7 @@ class AccountLedgerDocumentExportView(APIView):
             sheet.append(["OPENING", "", "", "", "Opening balance before selected period",
                           0, 0, float(opening)])
             for row in rows:
-                sheet.append(["TRANSACTION", row[0], row[1], row[2], row[3],
+                sheet.append(["TRANSACTION", row[0], safe_excel_text(row[1]), safe_excel_text(row[2]), safe_excel_text(row[3]),
                               float(row[4]), float(row[5]), float(row[6])])
             sheet.append(["TOTAL", "", "", "", "", float(total_debit), float(total_credit), float(running)])
             header_row = 6
@@ -470,6 +474,7 @@ class AccountLedgerDocumentExportView(APIView):
             from reportlab.lib.styles import getSampleStyleSheet
             from reportlab.lib.units import mm
             from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
 
             output = BytesIO()
             doc = SimpleDocTemplate(output, pagesize=landscape(A4),
@@ -478,7 +483,7 @@ class AccountLedgerDocumentExportView(APIView):
             styles = getSampleStyleSheet()
             story = [
                 Paragraph("Account Ledger", styles["Title"]),
-                Paragraph(f"<b>{account.code} — {account.name}</b>", styles["Normal"]),
+                Paragraph(f"<b>{escape(str(account.code))} — {escape(str(account.name))}</b>", styles["Normal"]),
                 Paragraph(f"Period: {start_raw or 'All available'} to {end_raw or 'All available'}", styles["Normal"]),
                 Spacer(1, 6*mm),
             ]
@@ -488,7 +493,7 @@ class AccountLedgerDocumentExportView(APIView):
                          "—", "—", f"{opening:,.2f}"])
             for row in rows:
                 description = " — ".join(part for part in (row[2], row[3]) if part)
-                data.append(["TRANSACTION", row[0], row[1], Paragraph(description[:500], styles["BodyText"]),
+                data.append(["TRANSACTION", row[0], row[1], Paragraph(escape(description[:500]), styles["BodyText"]),
                              f"{row[4]:,.2f}", f"{row[5]:,.2f}", f"{row[6]:,.2f}"])
             data.append(["TOTAL", "", "", "Period movement",
                          f"{total_debit:,.2f}", f"{total_credit:,.2f}", f"{running:,.2f}"])
