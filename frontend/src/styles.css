@@ -141,3 +141,20 @@ footer span { text-align: right; }
 .report-columns p strong, .cash-flow-rows p strong { color: #26394d; white-space: nowrap; }
 .cash-flow-rows { max-width: 520px; margin-top: 12px; }
 @media (max-width: 720px) { .report-filter { grid-template-columns: 1fr; } .report-kpis { grid-template-columns: 1fr; } .report-columns { grid-template-columns: 1fr; } }
+
+/* Phase 1.30 — accounting audit trail viewer */
+.audit-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0; align-items: end; }
+.audit-filters label { display: grid; gap: 6px; color: #526174; font-size: 12px; font-weight: 600; }
+.audit-filters input { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #dce3ec; border-radius: 9px; color: #182230; background: #fff; }
+.audit-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.audit-action { display: inline-block; padding: 5px 8px; border-radius: 7px; background: #edf4fa; color: #24527c; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.audit-metadata { display: block; max-width: 300px; color: #65758a; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.audit-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+.audit-pagination > div { display: flex; gap: 8px; }
+@media (max-width: 760px) {
+  .audit-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .audit-filters { grid-template-columns: 1fr; }
+  .audit-pagination { align-items: flex-start; flex-direction: column; }
+}
