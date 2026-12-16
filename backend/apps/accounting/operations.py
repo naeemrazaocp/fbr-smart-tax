@@ -379,6 +379,142 @@ class AccountLedgerExportView(APIView):
         return response
 
 
+class AccountLedgerDocumentExportView(APIView):
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id, account_id):
+        tenant = tenant_for(tenant_id)
+        account = get_object_or_404(Account, pk=account_id, tenant=tenant)
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+        try:
+            start_date = date.fromisoformat(start_raw) if start_raw else None
+            end_date = date.fromisoformat(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
+        if start_date and start_date.isoformat() != start_raw:
+            raise ValidationError({"start_date": "Use a valid YYYY-MM-DD date."})
+        if end_date and end_date.isoformat() != end_raw:
+            raise ValidationError({"end_date": "Use a valid YYYY-MM-DD date."})
+        if start_date and end_date and start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
+        lines = JournalLine.objects.filter(
+            account=account, entry__tenant=tenant,
+            entry__status=JournalEntry.Status.POSTED,
+        ).select_related("entry", "account")
+        if end_date:
+            lines = lines.filter(entry__entry_date__lte=end_date)
+        opening = ZERO
+        if start_date:
+            prior = lines.filter(entry__entry_date__lt=start_date).aggregate(
+                debit=Sum("debit"), credit=Sum("credit"),
+            )
+            opening = (prior["debit"] or ZERO) - (prior["credit"] or ZERO)
+            lines = lines.filter(entry__entry_date__gte=start_date)
+        rows = []
+        running = opening
+        total_debit = total_credit = ZERO
+        for line in lines.order_by("entry__entry_date", "entry_id", "id").iterator():
+            running += line.debit - line.credit
+            total_debit += line.debit
+            total_credit += line.credit
+            rows.append((line.entry.entry_date.isoformat(), line.entry.entry_number,
+                         line.entry.narration, line.description, line.debit, line.credit, running))
+
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Account Ledger"
+            sheet.append(["Account Code", account.code])
+            sheet.append(["Account Name", account.name])
+            sheet.append(["Period Start", start_raw or "All available"])
+            sheet.append(["Period End", end_raw or "All available"])
+            sheet.append([])
+            sheet.append(["Row Type", "Posting Date", "Journal Number", "Journal Narration",
+                          "Line Description", "Debit", "Credit", "Running Balance (Debit Positive)"])
+            sheet.append(["OPENING", "", "", "", "Opening balance before selected period",
+                          0, 0, float(opening)])
+            for row in rows:
+                sheet.append(["TRANSACTION", row[0], row[1], row[2], row[3],
+                              float(row[4]), float(row[5]), float(row[6])])
+            sheet.append(["TOTAL", "", "", "", "", float(total_debit), float(total_credit), float(running)])
+            header_row = 6
+            for cell in sheet[header_row]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="183153")
+            for cell in sheet[sheet.max_row]:
+                cell.font = Font(bold=True)
+            for row_index in range(7, sheet.max_row + 1):
+                for col_index in range(6, 9):
+                    sheet.cell(row_index, col_index).number_format = '#,##0.00;[Red](#,##0.00)'
+            widths = [16, 14, 22, 32, 32, 16, 16, 28]
+            for index, width in enumerate(widths, 1):
+                sheet.column_dimensions[get_column_letter(index)].width = width
+            sheet.freeze_panes = "A7"
+            sheet.auto_filter.ref = f"A6:H{sheet.max_row - 1}"
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="account-ledger.xlsx"'
+            return response
+
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.lib.units import mm
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+            output = BytesIO()
+            doc = SimpleDocTemplate(output, pagesize=landscape(A4),
+                                    rightMargin=12*mm, leftMargin=12*mm,
+                                    topMargin=12*mm, bottomMargin=12*mm)
+            styles = getSampleStyleSheet()
+            story = [
+                Paragraph("Account Ledger", styles["Title"]),
+                Paragraph(f"<b>{account.code} — {account.name}</b>", styles["Normal"]),
+                Paragraph(f"Period: {start_raw or 'All available'} to {end_raw or 'All available'}", styles["Normal"]),
+                Spacer(1, 6*mm),
+            ]
+            data = [["Row Type", "Date", "Journal", "Narration / Description",
+                     "Debit", "Credit", "Running Balance"]]
+            data.append(["OPENING", "", "", "Opening balance before selected period",
+                         "—", "—", f"{opening:,.2f}"])
+            for row in rows:
+                description = " — ".join(part for part in (row[2], row[3]) if part)
+                data.append(["TRANSACTION", row[0], row[1], Paragraph(description[:500], styles["BodyText"]),
+                             f"{row[4]:,.2f}", f"{row[5]:,.2f}", f"{row[6]:,.2f}"])
+            data.append(["TOTAL", "", "", "Period movement",
+                         f"{total_debit:,.2f}", f"{total_credit:,.2f}", f"{running:,.2f}"])
+            table = Table(data, repeatRows=1, colWidths=[22*mm, 23*mm, 30*mm, 85*mm, 25*mm, 25*mm, 30*mm])
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+                ("ALIGN", (4, 1), (-1, -1), "RIGHT"),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F3F6FA")]),
+            ]))
+            story.append(table)
+            story.append(Spacer(1, 4*mm))
+            story.append(Paragraph("Read-only report. Draft journals are excluded. Balances are debit-positive / credit-negative.", styles["Italic"]))
+            doc.build(story)
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="account-ledger.pdf"'
+            return response
+
+        raise ValidationError("format must be xlsx or pdf.")
+
+
 class GeneralLedgerExportView(APIView):
     permission_classes = [IsActiveAccountingMember]
 
