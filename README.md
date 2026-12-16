@@ -329,3 +329,8 @@ The workspace General Ledger now supports downloading the loaded date-filtered r
 ### Phase 1.36 — Account Ledger CSV Export
 
 The Account Ledger panel now supports exporting the selected account and date-filtered activity to UTF-8 CSV. The file starts with an explicit opening-balance row, then lists posted transactions with debit-positive running balances. It is tenant-scoped, read-only, excludes drafts, validates date ranges, and protects spreadsheet text fields against formula injection. See [Accounting Core documentation](docs/accounting-core.md#phase-136--account-ledger-csv-export).
+
+
+### Phase 1.37 — Account Ledger Excel and PDF Export
+
+The account ledger now supports formatted Excel and printable PDF downloads for the selected account and date range. Both include opening balance, posted transactions, debit/credit totals, and closing running balance; drafts are excluded. See [Accounting Core documentation](docs/accounting-core.md).
