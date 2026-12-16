@@ -496,3 +496,51 @@ class AccountingApiTests(TestCase):
         forbidden = self.client.get(url)
         self.assertEqual(forbidden.status_code, 403)
 
+
+    def test_account_ledger_csv_export_includes_opening_running_balances_and_excludes_drafts(self):
+        prior = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="ACCOUNT-CSV-OPEN", entry_date=date(2026, 12, 2),
+            narration="Prior movement", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=prior, account=self.cash, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=prior, account=self.capital, credit=Decimal("100.00"))
+        current = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="ACCOUNT-CSV-CURRENT", entry_date=date(2026, 12, 12),
+            narration="=SUM(1,1)", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(
+            entry=current, account=self.cash, debit=Decimal("25.00"),
+            description="+safe description",
+        )
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="ACCOUNT-CSV-DRAFT", entry_date=date(2026, 12, 13),
+            narration="Draft excluded", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("900.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.cash.id}/ledger/export/"
+        response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/csv", response["Content-Type"])
+        self.assertIn("attachment; filename=\"account-ledger.csv\"", response["Content-Disposition"])
+        csv_text = response.content.decode("utf-8-sig")
+        self.assertIn("OPENING", csv_text)
+        self.assertIn("100.00", csv_text)
+        self.assertIn("ACCOUNT-CSV-CURRENT", csv_text)
+        self.assertIn("125.00", csv_text)
+        self.assertIn("'=SUM(1,1)", csv_text)
+        self.assertIn("'+safe description", csv_text)
+        self.assertNotIn("ACCOUNT-CSV-OPEN", csv_text)
+        self.assertNotIn("ACCOUNT-CSV-DRAFT", csv_text)
+
+        invalid = self.client.get(url, {"start_date": "2026-13-01"})
+        self.assertEqual(invalid.status_code, 400)
+        reversed_dates = self.client.get(url, {"start_date": "2026-12-31", "end_date": "2026-12-01"})
+        self.assertEqual(reversed_dates.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url)
+        self.assertEqual(forbidden.status_code, 403)
+
