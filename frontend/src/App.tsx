@@ -475,6 +475,43 @@ function App() {
     finally { setAccountLedgerExportBusy(false); }
   }
 
+  async function exportAccountLedgerDocument(format: "xlsx" | "pdf") {
+    if (!tokens || !selected || !accountLedger || !ledgerAccountId) return;
+    if (ledgerStartDate && ledgerEndDate && ledgerStartDate > ledgerEndDate) {
+      setError("Ledger start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setAccountLedgerExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ export_format: format });
+    if (ledgerStartDate) params.set("start_date", ledgerStartDate);
+    if (ledgerEndDate) params.set("end_date", ledgerEndDate);
+    const path = `/tenants/${selected.tenant.id}/accounting/accounts/${ledgerAccountId}/ledger/document-export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) {
+        const raw = await response.text();
+        throw new Error(raw || `Account Ledger ${format.toUpperCase()} export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `account-ledger.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Account Ledger ${format.toUpperCase()} downloaded for the selected account and date range.`);
+    } catch (e) { reportError(e); }
+    finally { setAccountLedgerExportBusy(false); }
+  }
+
   async function exportTrialBalance(format: "xlsx" | "pdf") {
     if (!tokens || !selected) return;
     if (trialBalanceStartDate && trialBalanceEndDate && trialBalanceStartDate > trialBalanceEndDate) {
@@ -686,6 +723,8 @@ function App() {
             <div className="ledger-toolbar">
               <button type="button" className="button button-ghost" disabled={ledgerBusy || !selected} onClick={loadLedgerAccounts}>{ledgerBusy ? "Loading…" : "Load / refresh accounts"}</button>
               <button type="button" className="button button-small button-ghost" disabled={accountLedgerExportBusy || !selected || !accountLedger} onClick={exportAccountLedgerCSV}>{accountLedgerExportBusy ? "Exporting…" : "Export CSV"}</button>
+              <button type="button" className="button button-small button-ghost" disabled={accountLedgerExportBusy || !selected || !accountLedger} onClick={() => exportAccountLedgerDocument("xlsx")}>{accountLedgerExportBusy ? "Exporting…" : "Export Excel"}</button>
+              <button type="button" className="button button-small button-ghost" disabled={accountLedgerExportBusy || !selected || !accountLedger} onClick={() => exportAccountLedgerDocument("pdf")}>Export PDF</button>
             </div>
             {ledgerAccounts.length > 0 && <form className="ledger-filter" onSubmit={viewAccountLedger}>
               <label>Account<select required value={ledgerAccountId} onChange={(e) => { setLedgerAccountId(e.target.value); setAccountLedger(null); }}><option value="">Select account</option>{ledgerAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name} ({account.account_type})</option>)}</select></label>
