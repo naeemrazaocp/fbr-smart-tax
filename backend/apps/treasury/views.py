@@ -287,13 +287,7 @@ class BankStatementLineSuggestionsView(APIView):
             entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
             entry__entry_date__gte=statement.start_date,
             entry__entry_date__lte=statement.end_date,
-            debit=Max("debit"),
-        ) if False else JournalLine.objects.filter(
-            account=statement.cash_bank_account.account,
-            entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
-            entry__entry_date__gte=statement.start_date,
-            entry__entry_date__lte=statement.end_date,
-        ).select_related("entry", "account").order_by("entry__entry_date", "id")
+        ).exclude(bank_statement_match__isnull=False).select_related("entry", "account").order_by("entry__entry_date", "id")
         suggestions = []
         for candidate in candidates:
             if hasattr(candidate, "bank_statement_match") and candidate.bank_statement_match:
