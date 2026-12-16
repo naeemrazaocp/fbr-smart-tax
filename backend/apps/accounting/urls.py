@@ -1,6 +1,6 @@
 from django.urls import path
 from .reports import AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
-from .operations import AccountLedgerDocumentExportView, AccountLedgerExportView, GeneralLedgerExportView, AccountingAuditTrailExportView, AccountingAuditTrailView, FiscalYearCloseView, OpeningBalanceView, ReverseJournalView, TrialBalanceExportView
+from .operations import GeneralLedgerDocumentExportView, AccountLedgerDocumentExportView, AccountLedgerExportView, GeneralLedgerExportView, AccountingAuditTrailExportView, AccountingAuditTrailView, FiscalYearCloseView, OpeningBalanceView, ReverseJournalView, TrialBalanceExportView
 from .views import (
     AccountGroupListCreateView, AccountListCreateView, AccountingPeriodListCreateView,
     FiscalYearListCreateView, JournalEntryDetailView, JournalEntryListCreateView,
@@ -16,6 +16,7 @@ urlpatterns = [
     path("accounts/<int:account_id>/ledger/export/", AccountLedgerExportView.as_view(), name="account-ledger-export"),
     path("accounts/<int:account_id>/ledger/document-export/", AccountLedgerDocumentExportView.as_view(), name="account-ledger-document-export"),
     path("general-ledger/export/", GeneralLedgerExportView.as_view(), name="general-ledger-export"),
+    path("general-ledger/document-export/", GeneralLedgerDocumentExportView.as_view(), name="general-ledger-document-export"),
     path("trial-balance/export/", TrialBalanceExportView.as_view(), name="trial-balance-export"),
     path("trial-balance/", TrialBalanceView.as_view(), name="trial-balance"),
     path("opening-balances/", OpeningBalanceView.as_view(), name="opening-balances"),
