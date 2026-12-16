@@ -10,6 +10,9 @@ type Tokens = { access: string; refresh: string };
 type BankStatement = { id: number; statement_number: string; cash_bank_account_name: string; start_date: string; end_date: string; opening_balance: string; closing_balance: string; status: string; total_lines: number; matched_lines: number; unmatched_lines: number; statement_movement: string; book_movement: string; expected_bank_closing_balance: string; expected_book_closing_balance: string; difference: string };
 type BankLine = { id: number; transaction_date: string; description: string; reference: string; amount: string; status: string; matched_journal_line_id: number | null };
 type MatchSuggestion = { journal_line: number; entry_number: string; entry_date: string; description: string; amount: string; reference_match: boolean };
+type ProfitLossReport = { total_income: string; total_expenses: string; net_profit: string; income: { code: string; name: string; amount: string }[]; expenses: { code: string; name: string; amount: string }[] };
+type BalanceSheetReport = { total_assets: string; total_liabilities: string; total_equity: string; current_and_accumulated_earnings: string; total_liabilities_and_equity: string; is_balanced: boolean; assets: { code: string; name: string; balance: string }[]; liabilities: { code: string; name: string; balance: string }[]; equity: { code: string; name: string; balance: string }[] };
+type CashFlowReport = { opening_cash_and_bank: string; operating_cash_flow: string; investing_cash_flow: string; financing_cash_flow: string; unclassified_cash_flow: string; net_change_in_cash: string; closing_cash_and_bank: string; classification_note: string };
 
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
@@ -101,6 +104,12 @@ function App() {
   const [bankLines, setBankLines] = useState<BankLine[]>([]);
   const [suggestions, setSuggestions] = useState<Record<number, MatchSuggestion[]>>({});
   const [bankBusy, setBankBusy] = useState(false);
+  const [reportStartDate, setReportStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
+  const [reportEndDate, setReportEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [profitLossReport, setProfitLossReport] = useState<ProfitLossReport | null>(null);
+  const [balanceSheetReport, setBalanceSheetReport] = useState<BalanceSheetReport | null>(null);
+  const [cashFlowReport, setCashFlowReport] = useState<CashFlowReport | null>(null);
+  const [reportsBusy, setReportsBusy] = useState(false);
 
   const selected = useMemo(() => memberships.find((m) => m.tenant.id === selectedId) || memberships[0], [memberships, selectedId]);
   const canManage = selected?.role === "owner" || selected?.role === "admin";
@@ -214,6 +223,30 @@ function App() {
       await loadBankStatements(tokens.access, selected.tenant.id);
     } catch (e) { reportError(e); }
     finally { setBankBusy(false); }
+  }
+
+  async function loadFinancialReports(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tokens || !selected) return;
+    if (reportStartDate > reportEndDate) {
+      setError("Report start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setReportsBusy(true); setError(""); setNotice("");
+    const base = `/tenants/${selected.tenant.id}/accounting/reports`;
+    try {
+      const [pnl, balance, cashFlow] = await Promise.all([
+        api<ProfitLossReport>(`${base}/profit-and-loss/?start_date=${reportStartDate}&end_date=${reportEndDate}`, tokens.access),
+        api<BalanceSheetReport>(`${base}/balance-sheet/?end_date=${reportEndDate}`, tokens.access),
+        api<CashFlowReport>(`${base}/cash-flow/?start_date=${reportStartDate}&end_date=${reportEndDate}`, tokens.access),
+      ]);
+      setProfitLossReport(pnl);
+      setBalanceSheetReport(balance);
+      setCashFlowReport(cashFlow);
+      setNotice("Financial reports refreshed using posted journal entries.");
+    } catch (e) { reportError(e); }
+    finally { setReportsBusy(false); }
   }
 
   function logout() {
@@ -348,7 +381,22 @@ function App() {
           </section>
 
 
-            <section className="panel bank-panel">
+            <section className="panel financial-reports">
+            <div className="panel-heading"><div><p className="eyebrow">ACCOUNTING · PHASE 1.28</p><h2>Financial reporting center</h2></div><span className="count-chip">3 reports</span></div>
+            <form className="report-filter" onSubmit={loadFinancialReports}>
+              <label>Period start<input type="date" required value={reportStartDate} onChange={(e) => setReportStartDate(e.target.value)} /></label>
+              <label>Period end / balance sheet as of<input type="date" required value={reportEndDate} onChange={(e) => setReportEndDate(e.target.value)} /></label>
+              <button className="button button-primary" disabled={reportsBusy || !selected}>{reportsBusy ? "Generating…" : "Generate reports"}</button>
+            </form>
+            {!profitLossReport && !balanceSheetReport && !cashFlowReport ? <p className="empty-state">Choose a reporting period and generate the Profit & Loss, Balance Sheet, and Cash Flow reports. Reports include posted journal entries only.</p> : <>
+              {profitLossReport && <div className="report-block"><h3>Profit & Loss</h3><div className="report-kpis"><div><small>Total income</small><strong>{profitLossReport.total_income}</strong></div><div><small>Total expenses</small><strong>{profitLossReport.total_expenses}</strong></div><div><small>Net profit</small><strong>{profitLossReport.net_profit}</strong></div></div><div className="report-columns"><div><h4>Income accounts</h4>{profitLossReport.income.length ? profitLossReport.income.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No income activity.</p>}</div><div><h4>Expense accounts</h4>{profitLossReport.expenses.length ? profitLossReport.expenses.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No expense activity.</p>}</div></div></div>}
+              {balanceSheetReport && <div className="report-block"><h3>Balance Sheet <small>As of {reportEndDate}</small></h3><div className="report-kpis"><div><small>Total assets</small><strong>{balanceSheetReport.total_assets}</strong></div><div><small>Liabilities</small><strong>{balanceSheetReport.total_liabilities}</strong></div><div><small>Equity + earnings</small><strong>{balanceSheetReport.total_liabilities_and_equity}</strong></div></div><p><span className={balanceSheetReport.is_balanced ? "member-status active" : "member-status inactive"}>{balanceSheetReport.is_balanced ? "Balanced" : "Out of balance"}</span></p></div>}
+              {cashFlowReport && <div className="report-block"><h3>Cash Flow</h3><div className="report-kpis"><div><small>Opening cash / bank</small><strong>{cashFlowReport.opening_cash_and_bank}</strong></div><div><small>Net change</small><strong>{cashFlowReport.net_change_in_cash}</strong></div><div><small>Closing cash / bank</small><strong>{cashFlowReport.closing_cash_and_bank}</strong></div></div><div className="cash-flow-rows"><p><span>Operating</span><strong>{cashFlowReport.operating_cash_flow}</strong></p><p><span>Investing</span><strong>{cashFlowReport.investing_cash_flow}</strong></p><p><span>Financing</span><strong>{cashFlowReport.financing_cash_flow}</strong></p><p><span>Unclassified</span><strong>{cashFlowReport.unclassified_cash_flow}</strong></p></div><p className="muted">{cashFlowReport.classification_note}</p></div>}
+              <p className="muted">Management reports only. Cash-flow classification depends on the categories assigned to counterpart GL accounts; unclassified amounts are shown separately.</p>
+            </>}
+          </section>
+
+          <section className="panel bank-panel">
               <div className="panel-heading"><div><p className="eyebrow">TREASURY · PHASE 1.27</p><h2>Bank reconciliation</h2></div><span className="count-chip">{bankStatements.length} statements</span></div>
               {bankStatements.length === 0 ? <p className="empty-state">No bank statements yet. Create a statement through the treasury API, then it will appear here.</p> : <>
                 <div className="statement-list">{bankStatements.map((statement) => <button key={statement.id} className={activeStatementId === statement.id ? "statement-choice selected" : "statement-choice"} onClick={() => setActiveStatementId(statement.id)}><strong>{statement.statement_number}</strong><span>{statement.cash_bank_account_name} · {statement.start_date} to {statement.end_date}</span><small>{statement.matched_lines}/{statement.total_lines} matched · {statement.status}</small></button>)}</div>
