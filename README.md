@@ -299,3 +299,8 @@ The accounting audit-trail endpoint now supports tenant-scoped filtering by acti
 ### Phase 1.30 — Accounting Audit Trail Viewer
 
 The workspace dashboard now provides a read-only Accounting Audit Trail for Owners, Administrators, and Accountants. Users can filter by action, object type, object ID, and date range, then browse results in pages of 25. The viewer displays event time, actor, target record, and recorded metadata. It uses the tenant-scoped Phase 1.29 endpoint; it does not modify or delete audit events. See [Accounting Audit Trail Viewer](docs/audit-trail-search.md#dashboard-viewer).
+
+
+### Phase 1.31 — Accounting Audit Trail CSV Export
+
+Owners, Administrators, and Accountants can export all audit events matching the viewer's action, object type, object ID, and date filters as a UTF-8 CSV file. The tenant-scoped read-only export includes event time, actor, action, object reference, and metadata. It exports the full filtered result set rather than only the visible page, and applies spreadsheet formula-injection safeguards to text fields. The dashboard provides an **Export filtered CSV** action. See [Audit Trail Search and CSV Export](docs/audit-trail-search.md#csv-export--phase-131).
