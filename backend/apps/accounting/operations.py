@@ -312,6 +312,73 @@ class AccountingAuditTrailExportView(APIView):
         return response
 
 
+class AccountLedgerExportView(APIView):
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id, account_id):
+        import csv
+
+        tenant = tenant_for(tenant_id)
+        account = get_object_or_404(Account, pk=account_id, tenant=tenant)
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+        try:
+            start_date = date.fromisoformat(start_raw) if start_raw else None
+            end_date = date.fromisoformat(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
+        if start_date and start_date.isoformat() != start_raw:
+            raise ValidationError({"start_date": "Use a valid YYYY-MM-DD date."})
+        if end_date and end_date.isoformat() != end_raw:
+            raise ValidationError({"end_date": "Use a valid YYYY-MM-DD date."})
+        if start_date and end_date and start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
+        lines = JournalLine.objects.filter(
+            account=account,
+            entry__tenant=tenant,
+            entry__status=JournalEntry.Status.POSTED,
+        ).select_related("entry", "account")
+        if end_date:
+            lines = lines.filter(entry__entry_date__lte=end_date)
+        opening = ZERO
+        if start_date:
+            prior = lines.filter(entry__entry_date__lt=start_date).aggregate(
+                debit=Sum("debit"), credit=Sum("credit"),
+            )
+            opening = (prior["debit"] or ZERO) - (prior["credit"] or ZERO)
+            lines = lines.filter(entry__entry_date__gte=start_date)
+
+        def safe_cell(value):
+            value = "" if value is None else str(value)
+            return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="account-ledger.csv"'
+        response.write("\ufeff")
+        writer = csv.writer(response)
+        writer.writerow([
+            "Row Type", "Account Code", "Account Name", "Posting Date",
+            "Journal Number", "Journal Narration", "Line Description",
+            "Debit", "Credit", "Running Balance (Debit Positive)",
+        ])
+        writer.writerow([
+            "OPENING", safe_cell(account.code), safe_cell(account.name), "", "",
+            "", "Opening balance before selected period", "", "",
+            f"{opening:.2f}",
+        ])
+        running = opening
+        for line in lines.order_by("entry__entry_date", "entry_id", "id").iterator():
+            running += line.debit - line.credit
+            writer.writerow([
+                "TRANSACTION", safe_cell(account.code), safe_cell(account.name),
+                line.entry.entry_date.isoformat(), safe_cell(line.entry.entry_number),
+                safe_cell(line.entry.narration), safe_cell(line.description),
+                f"{line.debit:.2f}", f"{line.credit:.2f}", f"{running:.2f}",
+            ])
+        return response
+
+
 class GeneralLedgerExportView(APIView):
     permission_classes = [IsActiveAccountingMember]
 
