@@ -115,6 +115,7 @@ function App() {
   const [balanceSheetReport, setBalanceSheetReport] = useState<BalanceSheetReport | null>(null);
   const [cashFlowReport, setCashFlowReport] = useState<CashFlowReport | null>(null);
   const [reportsBusy, setReportsBusy] = useState(false);
+  const [financialStatementsExportBusy, setFinancialStatementsExportBusy] = useState(false);
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
@@ -346,6 +347,41 @@ function App() {
       setNotice("Financial reports refreshed using posted journal entries.");
     } catch (e) { reportError(e); }
     finally { setReportsBusy(false); }
+  }
+
+  async function exportFinancialStatements(format: "xlsx" | "pdf") {
+    if (!tokens || !selected || !profitLossReport || !balanceSheetReport || !cashFlowReport) return;
+    if (reportStartDate > reportEndDate) {
+      setError("Report start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setFinancialStatementsExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ export_format: format, start_date: reportStartDate, end_date: reportEndDate });
+    const path = `/tenants/${selected.tenant.id}/accounting/reports/document-export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) {
+        const raw = await response.text();
+        throw new Error(raw || `Export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `financial-statements.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Financial statements ${format.toUpperCase()} export downloaded.`);
+    } catch (e) { reportError(e); }
+    finally { setFinancialStatementsExportBusy(false); }
   }
 
   async function loadGeneralLedger(event: FormEvent<HTMLFormElement>) {
@@ -723,6 +759,7 @@ function App() {
               <label>Period end / balance sheet as of<input type="date" required value={reportEndDate} onChange={(e) => setReportEndDate(e.target.value)} /></label>
               <button className="button button-primary" disabled={reportsBusy || !selected}>{reportsBusy ? "Generating…" : "Generate reports"}</button>
             </form>
+            <div className="report-export-actions"><button type="button" className="button button-secondary" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("xlsx")}>{financialStatementsExportBusy ? "Preparing…" : "Export Excel"}</button><button type="button" className="button button-secondary" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("pdf")}>Export PDF</button></div>
             {!profitLossReport && !balanceSheetReport && !cashFlowReport ? <p className="empty-state">Choose a reporting period and generate the Profit & Loss, Balance Sheet, and Cash Flow reports. Reports include posted journal entries only.</p> : <>
               {profitLossReport && <div className="report-block"><h3>Profit & Loss</h3><div className="report-kpis"><div><small>Total income</small><strong>{profitLossReport.total_income}</strong></div><div><small>Total expenses</small><strong>{profitLossReport.total_expenses}</strong></div><div><small>Net profit</small><strong>{profitLossReport.net_profit}</strong></div></div><div className="report-columns"><div><h4>Income accounts</h4>{profitLossReport.income.length ? profitLossReport.income.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No income activity.</p>}</div><div><h4>Expense accounts</h4>{profitLossReport.expenses.length ? profitLossReport.expenses.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No expense activity.</p>}</div></div></div>}
               {balanceSheetReport && <div className="report-block"><h3>Balance Sheet <small>As of {reportEndDate}</small></h3><div className="report-kpis"><div><small>Total assets</small><strong>{balanceSheetReport.total_assets}</strong></div><div><small>Liabilities</small><strong>{balanceSheetReport.total_liabilities}</strong></div><div><small>Equity + earnings</small><strong>{balanceSheetReport.total_liabilities_and_equity}</strong></div></div><p><span className={balanceSheetReport.is_balanced ? "member-status active" : "member-status inactive"}>{balanceSheetReport.is_balanced ? "Balanced" : "Out of balance"}</span></p></div>}
