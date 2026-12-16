@@ -258,3 +258,73 @@ class CashFlowStatementView(TenantReportView):
             "closing_cash_and_bank": f"{closing:.2f}",
             "classification_note": "Cash movement is assigned when all non-cash journal lines share one cash-flow category. Mixed or untagged counterpart lines are reported as unclassified.",
         })
+
+
+
+class ComparativeProfitAndLossView(TenantReportView):
+    """Compare a selected P&L period with the immediately preceding equal-length period."""
+
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for comparative Profit & Loss.")
+        tenant = self.get_tenant()
+        from datetime import timedelta
+
+        period_days = (end - start).days + 1
+        previous_end = start - timedelta(days=1)
+        previous_start = previous_end - timedelta(days=period_days - 1)
+
+        def period_values(period_start, period_end):
+            income = account_totals(tenant, AccountGroup.AccountType.INCOME, period_end, period_start)
+            expenses = account_totals(tenant, AccountGroup.AccountType.EXPENSE, period_end, period_start)
+            rows = {}
+            for row in income:
+                amount = (row["credit_total"] or ZERO) - (row["debit_total"] or ZERO)
+                rows[row["account_id"]] = {
+                    "account_id": row["account_id"], "code": row["account__code"],
+                    "name": row["account__name"], "category": "income", "amount": amount,
+                }
+            for row in expenses:
+                amount = (row["debit_total"] or ZERO) - (row["credit_total"] or ZERO)
+                rows[row["account_id"]] = {
+                    "account_id": row["account_id"], "code": row["account__code"],
+                    "name": row["account__name"], "category": "expense", "amount": amount,
+                }
+            total_income = sum((r["amount"] for r in rows.values() if r["category"] == "income"), ZERO)
+            total_expenses = sum((r["amount"] for r in rows.values() if r["category"] == "expense"), ZERO)
+            return rows, total_income, total_expenses, total_income - total_expenses
+
+        current, current_income, current_expenses, current_profit = period_values(start, end)
+        previous, previous_income, previous_expenses, previous_profit = period_values(previous_start, previous_end)
+
+        def comparison(current_value, previous_value):
+            variance = current_value - previous_value
+            percentage = (variance / abs(previous_value) * Decimal("100")) if previous_value != ZERO else None
+            return {
+                "current": f"{current_value:.2f}",
+                "previous": f"{previous_value:.2f}",
+                "variance": f"{variance:.2f}",
+                "variance_percent": f"{percentage:.2f}" if percentage is not None else None,
+            }
+
+        rows = []
+        for account_id in sorted(set(current) | set(previous), key=lambda key: (current.get(key) or previous[key])["code"]):
+            current_row = current.get(account_id) or previous[account_id]
+            previous_row = previous.get(account_id) or current[account_id]
+            current_amount = current.get(account_id, {}).get("amount", ZERO)
+            previous_amount = previous.get(account_id, {}).get("amount", ZERO)
+            rows.append({
+                "account_id": account_id, "code": current_row["code"], "name": current_row["name"],
+                "category": current_row["category"], **comparison(current_amount, previous_amount),
+            })
+
+        return Response({
+            "current_period": {"start_date": start.isoformat(), "end_date": end.isoformat()},
+            "previous_period": {"start_date": previous_start.isoformat(), "end_date": previous_end.isoformat()},
+            "income": comparison(current_income, previous_income),
+            "expenses": comparison(current_expenses, previous_expenses),
+            "net_profit": comparison(current_profit, previous_profit),
+            "accounts": rows,
+            "percentage_note": "Variance percentage is unavailable when the previous-period amount is zero.",
+        })
