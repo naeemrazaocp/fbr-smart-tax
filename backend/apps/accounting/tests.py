@@ -298,6 +298,18 @@ class AccountingApiTests(TestCase):
         self.assertEqual(second_page.status_code, 200)
         self.assertEqual(len(second_page.data["results"]), 1)
 
+        export_url = f"/api/v1/tenants/{self.tenant.id}/accounting/audit-trail/export/"
+        csv_export = self.client.get(export_url, {"action": "test_event"})
+        self.assertEqual(csv_export.status_code, 200)
+        self.assertIn("text/csv", csv_export["Content-Type"])
+        self.assertIn("test_event", csv_export.content.decode("utf-8-sig"))
+        self.assertNotIn("another_event", csv_export.content.decode("utf-8-sig"))
+
+        self.client.force_authenticate(self.other)
+        export_forbidden = self.client.get(export_url)
+        self.assertEqual(export_forbidden.status_code, 403)
+        self.client.force_authenticate(self.user)
+
         invalid = self.client.get(audit_url, {"start_date": "2026-13-01"})
         self.assertEqual(invalid.status_code, 400)
         invalid_page = self.client.get(audit_url, {"limit": 101})
