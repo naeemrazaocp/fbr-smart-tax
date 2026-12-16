@@ -334,3 +334,8 @@ The Account Ledger panel now supports exporting the selected account and date-fi
 ### Phase 1.37 — Account Ledger Excel and PDF Export
 
 The account ledger now supports formatted Excel and printable PDF downloads for the selected account and date range. Both include opening balance, posted transactions, debit/credit totals, and closing running balance; drafts are excluded. See [Accounting Core documentation](docs/accounting-core.md).
+
+
+### Phase 1.38 — General Ledger Excel and PDF Export
+
+The workspace-wide General Ledger now supports formatted Excel and printable PDF downloads in addition to CSV. Exports respect the selected date range, include posted journal lines and debit/credit totals, and exclude drafts. See [Accounting Core documentation](docs/accounting-core.md).
