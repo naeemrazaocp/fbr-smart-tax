@@ -74,3 +74,14 @@ After generating all three reports for a selected period, use **Export Excel** o
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/document-export/?export_format=xlsx&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Use `export_format=pdf` for a printable landscape PDF. Both dates are required. Excel contains separate Profit and Loss, Balance Sheet, and Cash Flow worksheets; PDF combines the same management reports. Calculations are reused from the existing financial statement endpoints, so posted-entry-only rules and cash-flow classification behavior remain consistent. This export does not create or modify accounting records and is not a statutory FBR filing or a full IAS 7 indirect-method statement.
+
+
+## Comparative Profit & Loss — Phase 1.40
+
+The dashboard can compare the selected Profit & Loss period with the immediately preceding period of equal length. The comparison includes income, expenses, net profit, and account-level current/previous amounts, absolute variance, and percentage variance. Only posted journal entries from the active tenant are included.
+
+API:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-profit-and-loss/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Both dates are required and must form a valid, non-reversed range. The previous period ends on the day before the selected start date and spans the same number of calendar days. Percentage variance is returned as null when the previous amount is zero, avoiding misleading or undefined percentages. The endpoint is read-only and does not alter accounting records. It is a management comparison, not a statutory filing.
