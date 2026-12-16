@@ -119,3 +119,16 @@ Download an account-specific ledger using the same optional posting-date filters
 | GET | `accounts/{account_id}/ledger/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Export one tenant account's posted ledger activity |
 
 The UTF-8 CSV contains an explicit opening-balance row followed by posted transactions and their debit-positive running balances. It includes account and journal details, debit, and credit. Drafts are excluded; account and tenant ownership are validated; invalid calendar dates and reversed ranges are rejected. Text fields are protected against spreadsheet formula injection. The dashboard enables **Export CSV** after the selected account ledger has loaded.
+
+
+
+## Phase 1.37 — Account Ledger Excel and PDF Export
+
+The selected account ledger can now be downloaded as Excel or PDF, using the same optional date range and debit-positive opening/running balance logic as the viewer:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `accounts/{account_id}/ledger/document-export/?export_format=xlsx` | Download a formatted Excel workbook |
+| GET | `accounts/{account_id}/ledger/document-export/?export_format=pdf` | Download a printable landscape PDF |
+
+Both formats include account identity, selected period, an explicit opening balance, posted transactions, debit and credit totals, and the closing debit-positive balance. Draft journals are excluded. The endpoint validates tenant/account ownership, active membership, calendar dates, and date-range order. The dashboard exposes both downloads after an account ledger has been loaded. These are read-only management reports, not statutory financial statements.
