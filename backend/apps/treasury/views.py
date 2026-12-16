@@ -231,6 +231,91 @@ class BankStatementListCreateView(TenantTreasuryMixin, generics.ListCreateAPIVie
         return BankStatement.objects.filter(tenant=self.get_tenant()).select_related("cash_bank_account")
 
 
+
+
+class BankStatementDashboardView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    def get(self, request, tenant_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        statements = BankStatement.objects.filter(tenant=tenant).select_related("cash_bank_account", "cash_bank_account__account")
+        results = []
+        for statement in statements:
+            lines = statement.lines.all()
+            total_lines = lines.count()
+            matched_lines = lines.filter(matched_journal_line__isnull=False).count()
+            statement_movement = lines.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+            book_lines = JournalLine.objects.filter(
+                entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+                entry__entry_date__gte=statement.start_date,
+                entry__entry_date__lte=statement.end_date,
+                account=statement.cash_bank_account.account,
+            )
+            book_debits = book_lines.aggregate(total=Sum("debit"))["total"] or Decimal("0.00")
+            book_credits = book_lines.aggregate(total=Sum("credit"))["total"] or Decimal("0.00")
+            book_movement = (book_debits - book_credits).quantize(Decimal("0.01"))
+            bank_expected = (statement.opening_balance + statement_movement).quantize(Decimal("0.01"))
+            book_expected = (statement.book_opening_balance + book_movement).quantize(Decimal("0.01"))
+            results.append({
+                **BankStatementSerializer(statement).data,
+                "total_lines": total_lines,
+                "matched_lines": matched_lines,
+                "unmatched_lines": total_lines - matched_lines,
+                "statement_movement": str(statement_movement.quantize(Decimal("0.01"))),
+                "book_movement": str(book_movement),
+                "expected_bank_closing_balance": str(bank_expected),
+                "expected_book_closing_balance": str(book_expected),
+                "difference": str((statement.closing_balance - book_expected).quantize(Decimal("0.01"))),
+            })
+        return Response(results)
+
+
+class BankStatementLineSuggestionsView(APIView):
+    permission_classes = [TreasuryManagePermission]
+
+    def get(self, request, tenant_id, statement_id, line_id):
+        tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        statement = get_object_or_404(
+            BankStatement.objects.select_related("cash_bank_account__account"),
+            pk=statement_id, tenant=tenant,
+        )
+        line = get_object_or_404(BankStatementLine, pk=line_id, statement=statement)
+        if line.matched_journal_line_id:
+            raise ValidationError("This bank statement line is already matched.")
+        candidates = JournalLine.objects.filter(
+            account=statement.cash_bank_account.account,
+            entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+            entry__entry_date__gte=statement.start_date,
+            entry__entry_date__lte=statement.end_date,
+            debit=Max("debit"),
+        ) if False else JournalLine.objects.filter(
+            account=statement.cash_bank_account.account,
+            entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+            entry__entry_date__gte=statement.start_date,
+            entry__entry_date__lte=statement.end_date,
+        ).select_related("entry", "account").order_by("entry__entry_date", "id")
+        suggestions = []
+        for candidate in candidates:
+            if hasattr(candidate, "bank_statement_match") and candidate.bank_statement_match:
+                continue
+            signed_amount = (candidate.debit - candidate.credit).quantize(Decimal("0.01"))
+            if signed_amount != line.amount:
+                continue
+            suggestions.append({
+                "journal_line": candidate.id,
+                "journal_entry": candidate.entry_id,
+                "entry_number": candidate.entry.entry_number,
+                "entry_date": candidate.entry.entry_date.isoformat(),
+                "description": candidate.description or candidate.entry.narration,
+                "debit": str(candidate.debit),
+                "credit": str(candidate.credit),
+                "amount": str(signed_amount),
+                "reference_match": bool(line.reference and line.reference.lower() in (candidate.description or "").lower()),
+            })
+        suggestions.sort(key=lambda item: (not item["reference_match"], item["entry_date"], item["journal_line"]))
+        return Response({"statement_line": line.id, "suggestions": suggestions})
+
+
 class BankStatementLinesView(APIView):
     permission_classes = [TreasuryManagePermission]
 
