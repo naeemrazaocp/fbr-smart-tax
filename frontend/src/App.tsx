@@ -128,6 +128,7 @@ function App() {
   const [generalLedgerEnd, setGeneralLedgerEnd] = useState(() => new Date().toISOString().slice(0, 10));
   const [generalLedger, setGeneralLedger] = useState<GeneralLedger | null>(null);
   const [generalLedgerBusy, setGeneralLedgerBusy] = useState(false);
+  const [generalLedgerExportBusy, setGeneralLedgerExportBusy] = useState(false);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditCount, setAuditCount] = useState(0);
   const [auditAction, setAuditAction] = useState("");
@@ -364,6 +365,43 @@ function App() {
     finally { setGeneralLedgerBusy(false); }
   }
 
+  async function exportGeneralLedgerCSV() {
+    if (!tokens || !selected || !generalLedger) return;
+    if (generalLedgerStart && generalLedgerEnd && generalLedgerStart > generalLedgerEnd) {
+      setError("General Ledger start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setGeneralLedgerExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams();
+    if (generalLedgerStart) params.set("start_date", generalLedgerStart);
+    if (generalLedgerEnd) params.set("end_date", generalLedgerEnd);
+    const path = `/tenants/${selected.tenant.id}/accounting/general-ledger/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) {
+        const raw = await response.text();
+        throw new Error(raw || `General Ledger export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "general-ledger.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice("General Ledger CSV downloaded for the selected date range.");
+    } catch (e) { reportError(e); }
+    finally { setGeneralLedgerExportBusy(false); }
+  }
+
   async function loadLedgerAccounts() {
     if (!tokens || !selected) return;
     setLedgerBusy(true); setError(""); setNotice("");
@@ -584,7 +622,7 @@ function App() {
           </section>
 
           <section className="panel general-ledger-panel">
-            <div className="panel-heading"><div><p className="eyebrow">ACCOUNTING · PHASE 1.34</p><h2>General Ledger</h2></div><span className="count-chip">All accounts</span></div>
+            <div className="panel-heading"><div><p className="eyebrow">ACCOUNTING · PHASE 1.34</p><h2>General Ledger</h2></div><div className="general-ledger-heading-actions"><span className="count-chip">All accounts</span><button type="button" className="button button-small button-ghost" disabled={generalLedgerExportBusy || !selected || !generalLedger} onClick={exportGeneralLedgerCSV}>{generalLedgerExportBusy ? "Exporting…" : "Export CSV"}</button></div></div>
             <p className="muted">Review posted journal activity across every account in the active workspace for a selected posting-date range.</p>
             <form className="general-ledger-filter" onSubmit={loadGeneralLedger}>
               <label>From date<input type="date" value={generalLedgerStart} onChange={(e) => setGeneralLedgerStart(e.target.value)} /></label>
