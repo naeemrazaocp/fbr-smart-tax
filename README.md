@@ -286,3 +286,8 @@ Bank statements can now import UTF-8 CSV transaction rows through the Treasury A
 ### Phase 1.27 — Bank Reconciliation Dashboard & Suggested Matching
 
 The Treasury workspace now exposes statement-level reconciliation metrics, matched/unmatched counts, bank/book movement and closing-balance differences. It also suggests unused posted GL journal lines only when tenant, bank account, statement period, and exact signed amount match. Reference similarity is a ranking hint, not a matching rule. Users must explicitly approve each match; no automatic matching or journal posting occurs. See [Bank Reconciliation](docs/bank-reconciliation.md).
+
+
+### Phase 1.28 — Financial Reporting Center
+
+The workspace dashboard now includes a Financial Reporting Center that runs the existing tenant-scoped Profit & Loss, Balance Sheet, and Cash Flow reports for a selected date range. The Balance Sheet uses the selected end date as its as-of date. Reports use posted journal entries only and display the cash-flow classification note and unclassified movements. This is a management reporting interface, not a statutory filing or a full IAS 7 indirect-method statement. See [Financial Reporting Center](docs/financial-reporting-center.md).
