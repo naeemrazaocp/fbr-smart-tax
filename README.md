@@ -309,3 +309,8 @@ Owners, Administrators, and Accountants can export all audit events matching the
 ### Phase 1.32 — Trial Balance Export Center
 
 The workspace dashboard now provides Excel (XLSX) and PDF Trial Balance downloads with optional posting-date filters. Exports are tenant-scoped, include posted journal entries only, and require an active tenant membership. Invalid date ranges are rejected. The export is read-only and does not modify accounting records. See [Financial Reporting Center](docs/financial-reporting-center.md#trial-balance-exports--phase-132).
+
+
+### Phase 1.33 — Account Ledger Viewer
+
+The workspace dashboard now includes an Account Ledger panel. Users can load active tenant accounts, select an account, choose an optional posting-date range, and review posted transactions with opening and running debit-positive net balances. Draft entries are excluded; the viewer is tenant-scoped and read-only. See [Financial Reporting Center](docs/financial-reporting-center.md#account-ledger-viewer--phase-133).
