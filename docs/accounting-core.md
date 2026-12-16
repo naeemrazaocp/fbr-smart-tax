@@ -97,3 +97,14 @@ Operational events are stored as append-only `AccountingAuditEvent` rows. The mo
 
 ### Exports
 Trial Balance exports are tenant-scoped and use posted journals only. Excel uses numeric debit/credit cells; PDF is a printable landscape report. The exports currently include the full available posted balance and do not yet support date filters or custom report templates.
+
+
+## Phase 1.35 — General Ledger CSV Export
+
+Download the complete filtered General Ledger as a UTF-8 CSV file:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `general-ledger/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Export posted journal lines for the optional posting-date range |
+
+The export is tenant-scoped, read-only, and available to active tenant members. It includes posting date, journal number, account code/name, journal narration, line description, debit, and credit. Draft entries are excluded. Either date may be omitted; invalid calendar dates and reversed ranges are rejected. Text fields are protected against spreadsheet formula injection. The dashboard enables **Export CSV** after the General Ledger has been loaded and uses the same date filters.
