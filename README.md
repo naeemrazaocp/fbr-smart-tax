@@ -319,3 +319,8 @@ The workspace dashboard now includes an Account Ledger panel. Users can load act
 ### Phase 1.34 — General Ledger Viewer
 
 The workspace dashboard includes a General Ledger panel for viewing posted journal lines across all tenant accounts, filtered by optional posting dates. It displays journal/account details, debit and credit amounts, and summary totals. The report is read-only and tenant-scoped. See [Financial Reporting Center](docs/financial-reporting-center.md#general-ledger-viewer--phase-1-34).
+
+
+### Phase 1.35 — General Ledger CSV Export
+
+The workspace General Ledger now supports downloading the loaded date-filtered report as a UTF-8 CSV file. The export includes posted journal lines across all accounts, with journal and account details, debit, and credit. It is tenant-scoped and read-only, excludes drafts, validates date ranges, and protects text fields against spreadsheet formula injection. See [Accounting Core documentation](docs/accounting-core.md#phase-135--general-ledger-csv-export).
