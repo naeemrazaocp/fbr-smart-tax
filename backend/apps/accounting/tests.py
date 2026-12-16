@@ -426,3 +426,73 @@ class AccountingApiTests(TestCase):
         self.client.force_authenticate(self.other)
         forbidden = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/")
         self.assertEqual(forbidden.status_code, 403)
+
+    def test_general_ledger_csv_export_is_filtered_tenant_scoped_and_safe(self):
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-CSV-001", entry_date=date(2026, 12, 12),
+            narration="=SUM(1,1)", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(
+            entry=entry, account=self.cash, debit=Decimal("125.50"),
+            description="+formula-like description",
+        )
+        JournalLine.objects.create(entry=entry, account=self.capital, credit=Decimal("125.50"))
+        outside = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-CSV-OUTSIDE", entry_date=date(2026, 12, 2),
+            narration="Outside range", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=outside, account=self.cash, debit=Decimal("10.00"))
+        JournalLine.objects.create(entry=outside, account=self.capital, credit=Decimal("10.00"))
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-CSV-DRAFT", entry_date=date(2026, 12, 13),
+            narration="Draft excluded", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("999.00"))
+
+        other_year = FiscalYear.objects.create(
+            tenant=self.other_tenant, name="Other FY 2026",
+            start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
+        )
+        other_period = AccountingPeriod.objects.create(
+            fiscal_year=other_year, name="Other December",
+            start_date=date(2026, 12, 1), end_date=date(2026, 12, 31),
+        )
+        other_group = AccountGroup.objects.create(
+            tenant=self.other_tenant, code="1000", name="Other Assets", account_type="asset",
+        )
+        other_account = Account.objects.create(
+            tenant=self.other_tenant, group=other_group, code="1001", name="Other Cash",
+            account_type="asset",
+        )
+        other_entry = JournalEntry.objects.create(
+            tenant=self.other_tenant, fiscal_year=other_year, period=other_period,
+            entry_number="OTHER-TENANT-GL", entry_date=date(2026, 12, 12),
+            narration="Must never leak", created_by=self.other, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=other_entry, account=other_account, debit=Decimal("500.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/export/"
+        response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/csv", response["Content-Type"])
+        self.assertIn("attachment; filename=\"general-ledger.csv\"", response["Content-Disposition"])
+        csv_text = response.content.decode("utf-8-sig")
+        self.assertIn("GL-CSV-001", csv_text)
+        self.assertIn("'=SUM(1,1)", csv_text)
+        self.assertIn("'+formula-like description", csv_text)
+        self.assertNotIn("GL-CSV-OUTSIDE", csv_text)
+        self.assertNotIn("GL-CSV-DRAFT", csv_text)
+        self.assertNotIn("OTHER-TENANT-GL", csv_text)
+        self.assertIn("125.50", csv_text)
+
+        invalid = self.client.get(url, {"start_date": "2026-13-01"})
+        self.assertEqual(invalid.status_code, 400)
+        reversed_dates = self.client.get(url, {"start_date": "2026-12-31", "end_date": "2026-12-01"})
+        self.assertEqual(reversed_dates.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url)
+        self.assertEqual(forbidden.status_code, 403)
+
