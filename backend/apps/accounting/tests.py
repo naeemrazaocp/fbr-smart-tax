@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 from apps.tenants.models import Membership, Tenant
-from .models import Account, AccountGroup, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
+from .models import Account, AccountGroup, AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
 
 
 User = get_user_model()
@@ -275,14 +275,38 @@ class AccountingApiTests(TestCase):
         )
         JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("25.00"))
         JournalLine.objects.create(entry=entry, account=self.capital, credit=Decimal("25.00"))
-        from .models import AccountingAuditEvent
         AccountingAuditEvent.objects.create(
             tenant=self.tenant, actor=self.user, action="test_event",
             object_type="JournalEntry", object_id=str(entry.id), metadata={"test": True},
         )
-        audit_response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/audit-trail/")
+        AccountingAuditEvent.objects.create(
+            tenant=self.tenant, actor=self.user, action="another_event",
+            object_type="JournalEntry", object_id="999", metadata={},
+        )
+        audit_url = f"/api/v1/tenants/{self.tenant.id}/accounting/audit-trail/"
+        audit_response = self.client.get(audit_url)
         self.assertEqual(audit_response.status_code, 200)
-        self.assertTrue(any(item["action"] == "test_event" for item in audit_response.data))
+        self.assertEqual(audit_response.data["count"], 2)
+        self.assertTrue(any(item["action"] == "test_event" for item in audit_response.data["results"]))
+
+        filtered = self.client.get(audit_url, {"action": "test_event", "object_type": "JournalEntry", "limit": 1})
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(filtered.data["count"], 1)
+        self.assertEqual(filtered.data["results"][0]["object_id"], str(entry.id))
+
+        second_page = self.client.get(audit_url, {"limit": 1, "offset": 1})
+        self.assertEqual(second_page.status_code, 200)
+        self.assertEqual(len(second_page.data["results"]), 1)
+
+        invalid = self.client.get(audit_url, {"start_date": "2026-13-01"})
+        self.assertEqual(invalid.status_code, 400)
+        invalid_page = self.client.get(audit_url, {"limit": 101})
+        self.assertEqual(invalid_page.status_code, 400)
+
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(audit_url)
+        self.assertEqual(forbidden.status_code, 403)
+        self.client.force_authenticate(self.user)
         from django.urls import resolve, reverse
         export_url = reverse("trial-balance-export", kwargs={"tenant_id": self.tenant.id})
         resolved = resolve(export_url)
