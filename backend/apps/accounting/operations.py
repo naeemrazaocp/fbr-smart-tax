@@ -576,6 +576,131 @@ class GeneralLedgerExportView(APIView):
         return response
 
 
+class GeneralLedgerDocumentExportView(APIView):
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        tenant = tenant_for(tenant_id)
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+        try:
+            start_date = date.fromisoformat(start_raw) if start_raw else None
+            end_date = date.fromisoformat(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
+        if start_date and start_date.isoformat() != start_raw:
+            raise ValidationError({"start_date": "Use a valid YYYY-MM-DD date."})
+        if end_date and end_date.isoformat() != end_raw:
+            raise ValidationError({"end_date": "Use a valid YYYY-MM-DD date."})
+        if start_date and end_date and start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
+        lines = JournalLine.objects.filter(
+            entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+        ).select_related("entry", "account")
+        if start_date:
+            lines = lines.filter(entry__entry_date__gte=start_date)
+        if end_date:
+            lines = lines.filter(entry__entry_date__lte=end_date)
+        rows = list(lines.order_by("entry__entry_date", "entry_id", "id").iterator())
+        total_debit = sum((line.debit for line in rows), ZERO)
+        total_credit = sum((line.credit for line in rows), ZERO)
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+
+        def safe_text(value):
+            value = "" if value is None else str(value)
+            return "'" + value if value.startswith(("=", "+", "-", "@", "\\t", "\\r")) else value
+
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "General Ledger"
+            sheet.append(["Period Start", start_raw or "All available"])
+            sheet.append(["Period End", end_raw or "All available"])
+            sheet.append([])
+            sheet.append(["Posting Date", "Journal Number", "Account Code", "Account Name",
+                          "Journal Narration", "Line Description", "Debit", "Credit"])
+            for line in rows:
+                sheet.append([
+                    line.entry.entry_date.isoformat(), safe_text(line.entry.entry_number),
+                    safe_text(line.account.code), safe_text(line.account.name),
+                    safe_text(line.entry.narration), safe_text(line.description),
+                    float(line.debit), float(line.credit),
+                ])
+            sheet.append(["", "", "", "", "", "TOTAL", float(total_debit), float(total_credit)])
+            for cell in sheet[4]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="183153")
+            for cell in sheet[sheet.max_row]:
+                cell.font = Font(bold=True)
+            for row_index in range(5, sheet.max_row + 1):
+                for col_index in (7, 8):
+                    sheet.cell(row_index, col_index).number_format = '#,##0.00;[Red](#,##0.00)'
+            for index, width in enumerate([15, 22, 16, 28, 34, 34, 16, 16], 1):
+                sheet.column_dimensions[get_column_letter(index)].width = width
+            sheet.freeze_panes = "A5"
+            if sheet.max_row > 5:
+                sheet.auto_filter.ref = f"A4:H{sheet.max_row - 1}"
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="general-ledger.xlsx"'
+            return response
+
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.lib.units import mm
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
+
+            output = BytesIO()
+            doc = SimpleDocTemplate(output, pagesize=landscape(A4),
+                                    rightMargin=10*mm, leftMargin=10*mm,
+                                    topMargin=10*mm, bottomMargin=10*mm)
+            styles = getSampleStyleSheet()
+            story = [
+                Paragraph("General Ledger", styles["Title"]),
+                Paragraph(f"Period: {escape(start_raw or 'All available')} to {escape(end_raw or 'All available')}", styles["Normal"]),
+                Spacer(1, 5*mm),
+            ]
+            data = [["Date", "Journal", "Account", "Account Name", "Narration / Description", "Debit", "Credit"]]
+            for line in rows:
+                detail = " — ".join(part for part in (line.entry.narration, line.description) if part)
+                data.append([
+                    line.entry.entry_date.isoformat(), escape(str(line.entry.entry_number)),
+                    escape(str(line.account.code)), Paragraph(escape(str(line.account.name)), styles["BodyText"]),
+                    Paragraph(escape(detail[:500]), styles["BodyText"]),
+                    f"{line.debit:,.2f}", f"{line.credit:,.2f}",
+                ])
+            data.append(["", "", "", "", "TOTAL", f"{total_debit:,.2f}", f"{total_credit:,.2f}"])
+            table = Table(data, repeatRows=1, colWidths=[22*mm, 28*mm, 20*mm, 38*mm, 94*mm, 25*mm, 25*mm])
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+                ("ALIGN", (5, 1), (-1, -1), "RIGHT"),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F3F6FA")]),
+            ]))
+            story.append(table)
+            story.append(Spacer(1, 3*mm))
+            story.append(Paragraph("Read-only report. Draft journals are excluded.", styles["Italic"]))
+            doc.build(story)
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="general-ledger.pdf"'
+            return response
+
+        raise ValidationError("format must be xlsx or pdf.")
+
+
 class TrialBalanceExportView(APIView):
     permission_classes = [IsActiveAccountingMember]
 
