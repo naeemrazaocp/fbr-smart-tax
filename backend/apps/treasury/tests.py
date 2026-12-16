@@ -1,5 +1,6 @@
 from datetime import date
-from decimal import Decimal\nfrom django.utils import timezone
+from decimal import Decimal
+from django.utils import timezone
 from apps.accounting.models import Account, AccountGroup, AccountingPeriod, FiscalYear
 from apps.treasury.models import BankStatement, BankStatementLine, CashBankAccount, CustomerReceipt
 from apps.sales.tests import SalesApiTests
