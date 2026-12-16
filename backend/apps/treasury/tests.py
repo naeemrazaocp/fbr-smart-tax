@@ -1,5 +1,5 @@
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal\nfrom django.utils import timezone
 from apps.accounting.models import Account, AccountGroup
 from apps.treasury.models import BankStatement, BankStatementLine, CashBankAccount, CustomerReceipt
 from apps.sales.tests import SalesApiTests
@@ -97,6 +97,59 @@ class TreasuryApiTests(SalesApiTests):
         self.assertEqual(aging.data["invoices"][0]["paid_amount"], "100.00")
         self.assertEqual(aging.data["invoices"][0]["outstanding_amount"], "150.00")
 
+
+
+    def test_bank_reconciliation_dashboard_returns_line_counts_and_balances(self):
+        statement = BankStatement.objects.create(
+            tenant=self.tenant, cash_bank_account_id=self.cash_bank_id,
+            statement_number="DASH-001", start_date=date(2026, 12, 1),
+            end_date=date(2026, 12, 31), opening_balance=Decimal("100.00"),
+            closing_balance=Decimal("100.00"), book_opening_balance=Decimal("100.00"),
+            created_by=self.user,
+        )
+        BankStatementLine.objects.create(
+            statement=statement, transaction_date=date(2026, 12, 10),
+            description="Unmatched deposit", reference="DASH-REF", amount=Decimal("25.00"),
+        )
+        response = self.client.get(self.treasury_base + "bank-statements/dashboard/")
+        self.assertEqual(response.status_code, 200, response.data)
+        row = response.data[0]
+        self.assertEqual(row["total_lines"], 1)
+        self.assertEqual(row["matched_lines"], 0)
+        self.assertEqual(row["unmatched_lines"], 1)
+        self.assertEqual(row["statement_movement"], "25.00")
+        self.assertEqual(row["expected_bank_closing_balance"], "125.00")
+
+    def test_bank_line_suggestions_return_exact_amount_posted_bank_entries_only(self):
+        from apps.accounting.models import JournalEntry, JournalLine
+        statement = BankStatement.objects.create(
+            tenant=self.tenant, cash_bank_account_id=self.cash_bank_id,
+            statement_number="SUG-001", start_date=date(2026, 12, 1),
+            end_date=date(2026, 12, 31), opening_balance=Decimal("100.00"),
+            closing_balance=Decimal("150.00"), book_opening_balance=Decimal("100.00"),
+            created_by=self.user,
+        )
+        line = BankStatementLine.objects.create(
+            statement=statement, transaction_date=date(2026, 12, 10),
+            description="Customer deposit", reference="REF-SUG", amount=Decimal("50.00"),
+        )
+        invoice_id = self._posted_sales_invoice("SI-SUGGEST")
+        journal = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.fiscal_year, period=self.period,
+            entry_number="BANK-SUG-001", entry_date=date(2026, 12, 10),
+            narration="Suggested bank deposit", status=JournalEntry.Status.POSTED,
+            created_by=self.user, posted_at=timezone.now(), entry_kind="normal",
+        )
+        candidate = JournalLine.objects.create(
+            entry=journal, account=self.cash_gl, debit=Decimal("50.00"),
+            credit=Decimal("0.00"), description="REF-SUG customer deposit",
+        )
+        response = self.client.get(
+            self.treasury_base + f"bank-statements/{statement.id}/lines/{line.id}/suggestions/"
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([item["journal_line"] for item in response.data["suggestions"]], [candidate.id])
+        self.assertTrue(response.data["suggestions"][0]["reference_match"])
 
     def test_bank_statement_csv_import_and_duplicate_detection(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
