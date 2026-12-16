@@ -17,6 +17,7 @@ type AuditEvent = { id: number; actor: number | null; actor_email: string | null
 type AuditTrailPage = { count: number; limit: number; offset: number; results: AuditEvent[] };
 type LedgerAccount = { id: number; code: string; name: string; account_type: string; is_active: boolean };
 type AccountLedger = { account_id: number; account_code: string; account_name: string; opening_balance_debit_positive: string; closing_balance_debit_positive: string; entries: { entry_id: number; entry_number: string; entry_date: string; narration: string; description: string; debit: string; credit: string; running_balance: string }[] };
+type GeneralLedger = { start_date: string | null; end_date: string | null; entries: { entry_id: number; entry_number: string; entry_date: string; narration: string; account_id: number; account_code: string; account_name: string; description: string; debit: string; credit: string }[] };
 
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
@@ -123,6 +124,10 @@ function App() {
   const [ledgerEndDate, setLedgerEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [accountLedger, setAccountLedger] = useState<AccountLedger | null>(null);
   const [ledgerBusy, setLedgerBusy] = useState(false);
+  const [generalLedgerStart, setGeneralLedgerStart] = useState(() => `${new Date().getFullYear()}-01-01`);
+  const [generalLedgerEnd, setGeneralLedgerEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [generalLedger, setGeneralLedger] = useState<GeneralLedger | null>(null);
+  const [generalLedgerBusy, setGeneralLedgerBusy] = useState(false);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditCount, setAuditCount] = useState(0);
   const [auditAction, setAuditAction] = useState("");
@@ -341,6 +346,24 @@ function App() {
     finally { setReportsBusy(false); }
   }
 
+  async function loadGeneralLedger(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tokens || !selected) return;
+    if (generalLedgerStart && generalLedgerEnd && generalLedgerStart > generalLedgerEnd) {
+      setError("General Ledger start date cannot be after the end date."); setNotice(""); return;
+    }
+    setGeneralLedgerBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams();
+    if (generalLedgerStart) params.set("start_date", generalLedgerStart);
+    if (generalLedgerEnd) params.set("end_date", generalLedgerEnd);
+    try {
+      const data = await api<GeneralLedger>(`/tenants/${selected.tenant.id}/accounting/general-ledger/?${params.toString()}`, tokens.access);
+      setGeneralLedger(data);
+      setNotice("General Ledger loaded using posted journal entries only.");
+    } catch (e) { reportError(e); }
+    finally { setGeneralLedgerBusy(false); }
+  }
+
   async function loadLedgerAccounts() {
     if (!tokens || !selected) return;
     setLedgerBusy(true); setError(""); setNotice("");
@@ -557,6 +580,27 @@ function App() {
               {balanceSheetReport && <div className="report-block"><h3>Balance Sheet <small>As of {reportEndDate}</small></h3><div className="report-kpis"><div><small>Total assets</small><strong>{balanceSheetReport.total_assets}</strong></div><div><small>Liabilities</small><strong>{balanceSheetReport.total_liabilities}</strong></div><div><small>Equity + earnings</small><strong>{balanceSheetReport.total_liabilities_and_equity}</strong></div></div><p><span className={balanceSheetReport.is_balanced ? "member-status active" : "member-status inactive"}>{balanceSheetReport.is_balanced ? "Balanced" : "Out of balance"}</span></p></div>}
               {cashFlowReport && <div className="report-block"><h3>Cash Flow</h3><div className="report-kpis"><div><small>Opening cash / bank</small><strong>{cashFlowReport.opening_cash_and_bank}</strong></div><div><small>Net change</small><strong>{cashFlowReport.net_change_in_cash}</strong></div><div><small>Closing cash / bank</small><strong>{cashFlowReport.closing_cash_and_bank}</strong></div></div><div className="cash-flow-rows"><p><span>Operating</span><strong>{cashFlowReport.operating_cash_flow}</strong></p><p><span>Investing</span><strong>{cashFlowReport.investing_cash_flow}</strong></p><p><span>Financing</span><strong>{cashFlowReport.financing_cash_flow}</strong></p><p><span>Unclassified</span><strong>{cashFlowReport.unclassified_cash_flow}</strong></p></div><p className="muted">{cashFlowReport.classification_note}</p></div>}
               <p className="muted">Management reports only. Cash-flow classification depends on the categories assigned to counterpart GL accounts; unclassified amounts are shown separately.</p>
+            </>}
+          </section>
+
+          <section className="panel general-ledger-panel">
+            <div className="panel-heading"><div><p className="eyebrow">ACCOUNTING · PHASE 1.34</p><h2>General Ledger</h2></div><span className="count-chip">All accounts</span></div>
+            <p className="muted">Review posted journal activity across every account in the active workspace for a selected posting-date range.</p>
+            <form className="general-ledger-filter" onSubmit={loadGeneralLedger}>
+              <label>From date<input type="date" value={generalLedgerStart} onChange={(e) => setGeneralLedgerStart(e.target.value)} /></label>
+              <label>To date<input type="date" value={generalLedgerEnd} onChange={(e) => setGeneralLedgerEnd(e.target.value)} /></label>
+              <button className="button button-primary" disabled={generalLedgerBusy || !selected}>{generalLedgerBusy ? "Loading…" : "Load General Ledger"}</button>
+            </form>
+            {generalLedger && <>
+              <div className="report-kpis ledger-kpis">
+                <div><small>Transactions</small><strong>{generalLedger.entries.length}</strong></div>
+                <div><small>Total debit</small><strong>{generalLedger.entries.reduce((sum, row) => sum + Number(row.debit), 0).toFixed(2)}</strong></div>
+                <div><small>Total credit</small><strong>{generalLedger.entries.reduce((sum, row) => sum + Number(row.credit), 0).toFixed(2)}</strong></div>
+              </div>
+              {generalLedger.entries.length ? <div className="table-wrap ledger-table"><table><thead><tr><th>Date</th><th>Journal</th><th>Account</th><th>Narration / description</th><th>Debit</th><th>Credit</th></tr></thead><tbody>
+                {generalLedger.entries.map((line, index) => <tr key={`${line.entry_id}-${line.account_id}-${index}`}><td>{line.entry_date}</td><td>{line.entry_number}</td><td><strong>{line.account_code} · {line.account_name}</strong></td><td><strong>{line.narration}</strong>{line.description && <small>{line.description}</small>}</td><td>{line.debit}</td><td>{line.credit}</td></tr>)}
+              </tbody></table></div> : <p className="empty-state">No posted journal lines match this date range.</p>}
+              <p className="muted">Read-only report. Draft journal entries are excluded. Debit and credit totals are calculated from the returned ledger lines.</p>
             </>}
           </section>
 
