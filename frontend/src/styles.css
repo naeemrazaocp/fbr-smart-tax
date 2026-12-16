@@ -188,3 +188,25 @@ footer span { text-align: right; }
 .trial-balance-filter input { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #dce3ec; border-radius: 9px; color: #182230; background: #fff; }
 .trial-balance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 720px) { .trial-balance-filter { grid-template-columns: 1fr; } }
+
+
+/* Phase 1.33 — account ledger viewer */
+.account-ledger-panel { overflow: hidden; }
+.ledger-toolbar { display: flex; justify-content: flex-end; margin: 12px 0; }
+.ledger-filter {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.6fr) minmax(140px, 1fr) minmax(140px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+}
+.ledger-filter label { display: grid; gap: 6px; color: #526174; font-size: 12px; font-weight: 600; }
+.ledger-filter input, .ledger-filter select {
+  width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #dce3ec;
+  border-radius: 9px; color: #182230; background: #fff;
+}
+.ledger-kpis { margin: 14px 0; }
+.ledger-table { max-height: 560px; overflow: auto; }
+.ledger-table td small { display: block; margin-top: 4px; color: #8290a0; white-space: normal; }
+@media (max-width: 820px) { .ledger-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .ledger-filter { grid-template-columns: 1fr; } .ledger-toolbar { justify-content: flex-start; } }
