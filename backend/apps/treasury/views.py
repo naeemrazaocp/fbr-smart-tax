@@ -16,7 +16,7 @@ from apps.sales.models import SalesInvoice
 from apps.purchasing.models import PurchaseInvoice
 from apps.returns.models import CreditNote, PurchaseReturn
 from .models import BankStatement, BankStatementLine, CashBankAccount, CustomerReceipt, SupplierPayment
-from .permissions import TreasuryManagePermission
+from .permissions import TreasuryAccessPermission, TreasuryManagePermission
 from .serializers import BankStatementLineSerializer, BankStatementSerializer, CashBankAccountSerializer, CustomerReceiptSerializer, SupplierPaymentSerializer
 
 
@@ -234,7 +234,7 @@ class BankStatementListCreateView(TenantTreasuryMixin, generics.ListCreateAPIVie
 
 
 class BankStatementDashboardView(APIView):
-    permission_classes = [TreasuryManagePermission]
+    permission_classes = [TreasuryAccessPermission]
 
     def get(self, request, tenant_id):
         tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
@@ -271,7 +271,7 @@ class BankStatementDashboardView(APIView):
 
 
 class BankStatementLineSuggestionsView(APIView):
-    permission_classes = [TreasuryManagePermission]
+    permission_classes = [TreasuryAccessPermission]
 
     def get(self, request, tenant_id, statement_id, line_id):
         tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
