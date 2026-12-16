@@ -291,3 +291,7 @@ The Treasury workspace now exposes statement-level reconciliation metrics, match
 ### Phase 1.28 — Financial Reporting Center
 
 The workspace dashboard now includes a Financial Reporting Center that runs the existing tenant-scoped Profit & Loss, Balance Sheet, and Cash Flow reports for a selected date range. The Balance Sheet uses the selected end date as its as-of date. Reports use posted journal entries only and display the cash-flow classification note and unclassified movements. This is a management reporting interface, not a statutory filing or a full IAS 7 indirect-method statement. See [Financial Reporting Center](docs/financial-reporting-center.md).
+
+### Phase 1.29 — Accounting Audit Trail Search & Pagination
+
+The accounting audit-trail endpoint now supports tenant-scoped filtering by action, object type, object ID, and creation-date range. Results are returned newest first in a paginated response with a total count; page size is configurable from 1 to 100. Invalid date ranges and pagination values are rejected. Access remains restricted to Owners, Administrators, and Accountants. See [Audit Trail Search](docs/audit-trail-search.md).
