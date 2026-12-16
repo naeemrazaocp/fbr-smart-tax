@@ -295,3 +295,7 @@ The workspace dashboard now includes a Financial Reporting Center that runs the 
 ### Phase 1.29 — Accounting Audit Trail Search & Pagination
 
 The accounting audit-trail endpoint now supports tenant-scoped filtering by action, object type, object ID, and creation-date range. Results are returned newest first in a paginated response with a total count; page size is configurable from 1 to 100. Invalid date ranges and pagination values are rejected. Access remains restricted to Owners, Administrators, and Accountants. See [Audit Trail Search](docs/audit-trail-search.md).
+
+### Phase 1.30 — Accounting Audit Trail Viewer
+
+The workspace dashboard now provides a read-only Accounting Audit Trail for Owners, Administrators, and Accountants. Users can filter by action, object type, object ID, and date range, then browse results in pages of 25. The viewer displays event time, actor, target record, and recorded metadata. It uses the tenant-scoped Phase 1.29 endpoint; it does not modify or delete audit events. See [Accounting Audit Trail Viewer](docs/audit-trail-search.md#dashboard-viewer).
