@@ -30,3 +30,10 @@ Upload a UTF-8 CSV to `POST /api/v1/tenants/{tenant_id}/treasury/bank-statements
 Required headers: `transaction_date,description,reference,amount`. Dates use `YYYY-MM-DD`; deposits are positive and withdrawals negative. Amounts must be non-zero with at most two decimal places. Files are limited to 2 MB and 5,000 rows; dates must fall within the statement period.
 
 The import is all-or-nothing: if any row is invalid or duplicated, the API returns row-level errors and imports no rows. Exact duplicate transactions already in the same statement and duplicates within the uploaded file are rejected. Only open statements can receive imports. The CSV is parsed in memory and is not retained.
+
+## Dashboard and suggested matches — Phase 1.27
+
+- `GET /api/v1/tenants/{tenant_id}/treasury/bank-statements/dashboard/` returns each statement with total, matched, and unmatched line counts, statement/book movement, expected closing balances, and the book-to-bank difference.
+- `GET /api/v1/tenants/{tenant_id}/treasury/bank-statements/{statement_id}/lines/{line_id}/suggestions/` returns posted, unused journal lines for the same tenant, bank GL account, statement period, and exact signed amount. Reference text is shown as a ranking hint only.
+- Suggestions are advisory. A user with Treasury manage permission must explicitly approve a candidate using the existing `/match/` endpoint. No automatic matching or posting occurs.
+- Tenant members with treasury read access can view dashboard data and suggestions; Owner, Administrator, or Accountant access is required to confirm matches and reconcile.
