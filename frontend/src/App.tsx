@@ -779,8 +779,8 @@ function App() {
             <section className="panel financial-reports">
             <div className="panel-heading"><div><p className="eyebrow">ACCOUNTING · PHASE 1.28</p><h2>Financial reporting center</h2></div><span className="count-chip">3 reports</span></div>
             <form className="report-filter" onSubmit={loadFinancialReports}>
-              <label>Period start<input type="date" required value={reportStartDate} onChange={(e) => setReportStartDate(e.target.value)} /></label>
-              <label>Period end / balance sheet as of<input type="date" required value={reportEndDate} onChange={(e) => setReportEndDate(e.target.value)} /></label>
+              <label>Period start<input type="date" required value={reportStartDate} onChange={(e) => { setReportStartDate(e.target.value); setComparativeProfitLoss(null); }} /></label>
+              <label>Period end / balance sheet as of<input type="date" required value={reportEndDate} onChange={(e) => { setReportEndDate(e.target.value); setComparativeProfitLoss(null); }} /></label>
               <button className="button button-primary" disabled={reportsBusy || !selected}>{reportsBusy ? "Generating…" : "Generate reports"}</button>
             </form>
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("xlsx")}>{financialStatementsExportBusy ? "Preparing…" : "Export Excel"}</button><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("pdf")}>Export PDF</button></div>
