@@ -242,3 +242,11 @@ footer span { text-align: right; }
     justify-content: flex-start;
   }
 }
+
+
+.report-export-actions { display: flex; flex-wrap: wrap; gap: 9px; margin: 0 0 18px; }
+.report-export-actions .button { min-width: 132px; }
+@media (max-width: 720px) {
+  .report-export-actions { align-items: stretch; flex-direction: column; }
+  .report-export-actions .button { width: 100%; }
+}
