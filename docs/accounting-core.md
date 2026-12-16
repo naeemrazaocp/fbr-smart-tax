@@ -166,3 +166,12 @@ Use **Compare with previous period** in the Financial Reporting Center after cho
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-profit-and-loss/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Both dates are required. Draft journals are excluded. When the previous amount is zero, percentage variance is null. The endpoint is tenant-scoped and read-only.
+
+
+## Comparative Balance Sheet — Phase 1.41
+
+Choose a report end date and use **Compare Balance Sheet year over year**. The comparison date is the same calendar day one year earlier (February 29 maps to February 28 in a non-leap year). Summary totals and account-level balances show current, previous-year, absolute variance, and percentage variance.
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-balance-sheet/?as_of_date=YYYY-MM-DD`
+
+Only posted journal entries from the active tenant are included. A zero prior-year balance produces a null percentage variance.
