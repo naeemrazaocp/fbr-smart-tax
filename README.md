@@ -304,3 +304,8 @@ The workspace dashboard now provides a read-only Accounting Audit Trail for Owne
 ### Phase 1.31 — Accounting Audit Trail CSV Export
 
 Owners, Administrators, and Accountants can export all audit events matching the viewer's action, object type, object ID, and date filters as a UTF-8 CSV file. The tenant-scoped read-only export includes event time, actor, action, object reference, and metadata. It exports the full filtered result set rather than only the visible page, and applies spreadsheet formula-injection safeguards to text fields. The dashboard provides an **Export filtered CSV** action. See [Audit Trail Search and CSV Export](docs/audit-trail-search.md#csv-export--phase-131).
+
+
+### Phase 1.32 — Trial Balance Export Center
+
+The workspace dashboard now provides Excel (XLSX) and PDF Trial Balance downloads with optional posting-date filters. Exports are tenant-scoped, include posted journal entries only, and require an active tenant membership. Invalid date ranges are rejected. The export is read-only and does not modify accounting records. See [Financial Reporting Center](docs/financial-reporting-center.md#trial-balance-exports--phase-132).
