@@ -158,3 +158,18 @@ footer span { text-align: right; }
   .audit-filters { grid-template-columns: 1fr; }
   .audit-pagination { align-items: flex-start; flex-direction: column; }
 }
+
+
+.audit-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .audit-heading-actions {
+    justify-content: flex-start;
+  }
+}
