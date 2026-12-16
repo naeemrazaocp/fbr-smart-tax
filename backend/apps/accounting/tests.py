@@ -544,3 +544,63 @@ class AccountingApiTests(TestCase):
         forbidden = self.client.get(url)
         self.assertEqual(forbidden.status_code, 403)
 
+
+    def test_account_ledger_excel_and_pdf_exports_include_opening_running_totals_and_exclude_drafts(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        prior = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="ACCOUNT-DOC-OPEN", entry_date=date(2026, 12, 2),
+            narration="Prior movement", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=prior, account=self.cash, debit=Decimal("100.00"))
+        current = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="ACCOUNT-DOC-CURRENT", entry_date=date(2026, 12, 12),
+            narration="Current receipt", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=current, account=self.cash, debit=Decimal("25.00"))
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="ACCOUNT-DOC-DRAFT", entry_date=date(2026, 12, 13),
+            narration="Draft excluded", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("900.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.cash.id}/ledger/document-export/"
+        xlsx = self.client.get(url, {"export_format": "xlsx", "start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(xlsx.status_code, 200, getattr(xlsx, "data", None))
+        self.assertEqual(xlsx["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        self.assertIn('account-ledger.xlsx', xlsx["Content-Disposition"])
+        sheet = load_workbook(BytesIO(xlsx.content), data_only=True).active
+        values = list(sheet.values)
+        self.assertEqual(values[6][0], "OPENING")
+        self.assertEqual(values[6][7], 100)
+        self.assertEqual(values[7][2], "ACCOUNT-DOC-CURRENT")
+        self.assertEqual(values[7][7], 125)
+        self.assertEqual(values[-1][0], "TOTAL")
+        self.assertEqual(values[-1][5], 25)
+        self.assertEqual(values[-1][7], 125)
+        self.assertNotIn("ACCOUNT-DOC-DRAFT", str(values))
+        self.assertNotIn("ACCOUNT-DOC-OPEN", str(values))
+
+        pdf = self.client.get(url, {"export_format": "pdf", "start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(pdf.status_code, 200, getattr(pdf, "data", None))
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertIn(b"ACCOUNT-DOC-CURRENT", pdf.content)
+        self.assertNotIn(b"ACCOUNT-DOC-DRAFT", pdf.content)
+
+        invalid = self.client.get(url, {"export_format": "xlsx", "start_date": "2026-13-01"})
+        self.assertEqual(invalid.status_code, 400)
+        reversed_dates = self.client.get(url, {"start_date": "2026-12-31", "end_date": "2026-12-01"})
+        self.assertEqual(reversed_dates.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {"export_format": "xlsx"})
+        self.assertEqual(forbidden.status_code, 403)
+        foreign_account = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.capital.id + 99999}/ledger/document-export/",
+            {"export_format": "pdf"},
+        )
+        self.assertEqual(foreign_account.status_code, 404)
