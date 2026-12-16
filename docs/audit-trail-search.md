@@ -1,0 +1,38 @@
+# Accounting Audit Trail Search
+
+The accounting audit-trail endpoint is available at:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/audit-trail/`
+
+Only active tenant Owners, Administrators, and Accountants can access it. The endpoint is read-only and always scopes results to the tenant in the URL.
+
+## Filters
+
+| Query parameter | Purpose |
+| --- | --- |
+| `action` | Exact audit action match |
+| `object_type` | Exact model/object type match |
+| `object_id` | Exact object identifier match |
+| `start_date` | Include events created on or after this date (`YYYY-MM-DD`) |
+| `end_date` | Include events created on or before this date (`YYYY-MM-DD`) |
+| `limit` | Page size; defaults to 50 and must be 1–100 |
+| `offset` | Number of matching rows to skip; defaults to 0 |
+
+Example:
+
+```http
+GET /api/v1/tenants/{tenant_id}/accounting/audit-trail/?action=journal_reversed&start_date=2026-01-01&end_date=2026-12-31&limit=25&offset=0
+```
+
+## Response
+
+The response contains `count`, `limit`, `offset`, and a `results` array. Each result includes the event ID, actor ID and email (when available), action, object type and ID, metadata, and timestamp.
+
+Events are ordered newest first. A request with invalid dates, a start date after the end date, a page size outside 1–100, or a negative offset returns a validation error.
+
+## Security and limitations
+
+- Tenant isolation is enforced in the database query; callers cannot request another tenant's events through query parameters.
+- This endpoint does not create, edit, or delete audit events.
+- It exposes the audit events currently written by application workflows. It does not imply that every read or every business action in the product is already audited.
+- Audit metadata may contain business context; protect access to this endpoint and avoid placing secrets or credentials in audit metadata.
