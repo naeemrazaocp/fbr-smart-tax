@@ -173,3 +173,18 @@ footer span { text-align: right; }
     justify-content: flex-start;
   }
 }
+
+
+/* Phase 1.32 — Trial Balance export center */
+.trial-balance-export { overflow: hidden; }
+.trial-balance-filter {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+}
+.trial-balance-filter label { display: grid; gap: 6px; color: #526174; font-size: 12px; font-weight: 600; }
+.trial-balance-filter input { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #dce3ec; border-radius: 9px; color: #182230; background: #fff; }
+.trial-balance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 720px) { .trial-balance-filter { grid-template-columns: 1fr; } }
