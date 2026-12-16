@@ -227,3 +227,18 @@ footer span { text-align: right; }
   border-radius: 9px; color: #182230; background: #fff;
 }
 @media (max-width: 720px) { .general-ledger-filter { grid-template-columns: 1fr; } }
+
+
+/* Phase 1.35 — General Ledger export actions */
+.general-ledger-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .general-ledger-heading-actions {
+    justify-content: flex-start;
+  }
+}
