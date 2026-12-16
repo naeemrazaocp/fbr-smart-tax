@@ -34,3 +34,12 @@ The dashboard uses the existing authenticated accounting report endpoints and te
 - Amounts are shown in the tenant's accounting currency context; multi-currency consolidation is not implemented.
 - Cash-flow grouping depends on GL account classifications and can include unclassified amounts.
 - Review account classifications and financial statement outputs with a qualified accountant before relying on them for statutory or external reporting.
+
+
+## Trial Balance exports — Phase 1.32
+
+The workspace dashboard includes a Trial Balance export panel with Excel (XLSX) and PDF downloads. Users can set an optional start and end posting date. Only posted journal entries for the active tenant are included; each account's debit or credit net balance is calculated within the selected date range. The endpoint is:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/trial-balance/export/?export_format=xlsx&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Use `export_format=pdf` for PDF. Dates are optional but must be valid calendar dates, and the start date cannot be after the end date. Access requires an active tenant membership. The feature is read-only and does not post or alter accounting records.
