@@ -108,7 +108,7 @@ class TreasuryApiTests(SalesApiTests):
             created_by=self.user,
         )
         url = self.treasury_base + f"bank-statements/{statement.id}/import-csv/"
-        payload = b"transaction_date,description,reference,amount\\n2026-12-10,Customer deposit,REF-1,50.00\\n"
+        payload = b"transaction_date,description,reference,amount\n2026-12-10,Customer deposit,REF-1,50.00\n"
         response = self.client.post(url, {"file": SimpleUploadedFile("statement.csv", payload, content_type="text/csv")}, format="multipart")
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data["imported"], 1)
@@ -126,7 +126,7 @@ class TreasuryApiTests(SalesApiTests):
             closing_balance=Decimal("150.00"), book_opening_balance=Decimal("100.00"),
             created_by=self.user,
         )
-        payload = b"transaction_date,description,reference,amount\\n2026-12-10,Valid row,REF-1,50.00\\n2027-01-01,Outside period,REF-2,10.00\\n"
+        payload = b"transaction_date,description,reference,amount\n2026-12-10,Valid row,REF-1,50.00\n2027-01-01,Outside period,REF-2,10.00\n"
         response = self.client.post(
             self.treasury_base + f"bank-statements/{statement.id}/import-csv/",
             {"file": SimpleUploadedFile("statement.csv", payload, content_type="text/csv")},
