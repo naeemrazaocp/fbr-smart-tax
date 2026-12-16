@@ -42,3 +42,13 @@ Events are ordered newest first. A request with invalid dates, a start date afte
 The workspace dashboard includes a read-only Audit Trail panel for Owner, Administrator, and Accountant roles. It supports the same action, object type, object ID, and date filters described above. The panel requests 25 events per page and provides Previous/Next navigation. It displays event time, actor, object reference, and JSON metadata.
 
 The panel only appears for roles authorized to use the audit-trail API. The endpoint remains the security boundary and independently enforces active tenant membership and accounting-management permissions. The viewer does not expose create, update, or delete operations.
+
+## CSV export — Phase 1.31
+
+Authorized Owners, Administrators, and Accountants can export the audit trail as a UTF-8 CSV file:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/audit-trail/export/`
+
+The export accepts the same filters as the viewer: `action`, `object_type`, `object_id`, `start_date`, and `end_date`. It exports every matching event (not only the currently visible 25-row page), ordered newest first. The response includes event ID, timestamp, actor, action, object reference, and metadata JSON. The endpoint is tenant-scoped and read-only.
+
+The dashboard's **Export filtered CSV** action uses the currently entered filters. Apply the filters with Search first if you want the on-screen result count to reflect the export selection. CSV cells beginning with spreadsheet formula characters are prefixed to reduce spreadsheet formula-injection risk. Treat exported files as sensitive business records and store them securely.
