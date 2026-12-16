@@ -748,3 +748,57 @@ class AccountingApiTests(TestCase):
         self.assertEqual(response.data["net_profit"]["current"], "0.00")
         self.assertEqual(response.data["net_profit"]["previous"], "0.00")
         self.assertIsNone(response.data["net_profit"]["variance_percent"])
+
+
+    def test_comparative_balance_sheet_compares_year_over_year_posted_balances(self):
+        liability_group = AccountGroup.objects.create(tenant=self.tenant, code="2000", name="Liabilities", account_type="liability")
+        payable = Account.objects.create(tenant=self.tenant, group=liability_group, code="2001", name="Payables", account_type="liability")
+
+        def post_balance(number, when, amount, liability_amount):
+            entry = JournalEntry.objects.create(
+                tenant=self.tenant, fiscal_year=self.year, period=self.period,
+                entry_number=number, entry_date=when, narration=number,
+                created_by=self.user, status=JournalEntry.Status.POSTED,
+            )
+            equity_amount = amount - liability_amount
+            JournalLine.objects.create(entry=entry, account=self.cash, debit=amount)
+            JournalLine.objects.create(entry=entry, account=payable, credit=liability_amount)
+            JournalLine.objects.create(entry=entry, account=self.capital, credit=equity_amount)
+
+        post_balance("BS-PREV", date(2025, 12, 16), Decimal("100.00"), Decimal("20.00"))
+        post_balance("BS-CURRENT", date(2026, 12, 16), Decimal("150.00"), Decimal("30.00"))
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="BS-DRAFT", entry_date=date(2026, 12, 17),
+            narration="Draft excluded", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("900.00"))
+        JournalLine.objects.create(entry=draft, account=self.capital, credit=Decimal("900.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-balance-sheet/"
+        response = self.client.get(url, {"as_of_date": "2026-12-16"})
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        self.assertEqual(response.data["previous_as_of_date"], "2025-12-16")
+        self.assertEqual(response.data["assets"]["current"], "150.00")
+        self.assertEqual(response.data["assets"]["previous"], "100.00")
+        self.assertEqual(response.data["assets"]["variance"], "50.00")
+        self.assertEqual(response.data["liabilities"]["variance"], "10.00")
+        self.assertEqual(response.data["equity"]["current"], "120.00")
+        self.assertEqual(response.data["equity"]["previous"], "80.00")
+        self.assertEqual(response.data["equity"]["variance_percent"], "50.00")
+        self.assertEqual(len(response.data["accounts"]), 3)
+
+        invalid = self.client.get(url, {"as_of_date": "2026-02-30"})
+        self.assertEqual(invalid.status_code, 400)
+        missing = self.client.get(url)
+        self.assertEqual(missing.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {"as_of_date": "2026-12-16"})
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_comparative_balance_sheet_handles_leap_day_and_zero_prior_percentage(self):
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-balance-sheet/"
+        response = self.client.get(url, {"as_of_date": "2024-02-29"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["previous_as_of_date"], "2023-02-28")
+        self.assertIsNone(response.data["assets"]["variance_percent"])
