@@ -314,3 +314,8 @@ The workspace dashboard now provides Excel (XLSX) and PDF Trial Balance download
 ### Phase 1.33 — Account Ledger Viewer
 
 The workspace dashboard now includes an Account Ledger panel. Users can load active tenant accounts, select an account, choose an optional posting-date range, and review posted transactions with opening and running debit-positive net balances. Draft entries are excluded; the viewer is tenant-scoped and read-only. See [Financial Reporting Center](docs/financial-reporting-center.md#account-ledger-viewer--phase-133).
+
+
+### Phase 1.34 — General Ledger Viewer
+
+The workspace dashboard includes a General Ledger panel for viewing posted journal lines across all tenant accounts, filtered by optional posting dates. It displays journal/account details, debit and credit amounts, and summary totals. The report is read-only and tenant-scoped. See [Financial Reporting Center](docs/financial-reporting-center.md#general-ledger-viewer--phase-1-34).
