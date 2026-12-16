@@ -15,6 +15,8 @@ type BalanceSheetReport = { total_assets: string; total_liabilities: string; tot
 type CashFlowReport = { opening_cash_and_bank: string; operating_cash_flow: string; investing_cash_flow: string; financing_cash_flow: string; unclassified_cash_flow: string; net_change_in_cash: string; closing_cash_and_bank: string; classification_note: string };
 type AuditEvent = { id: number; actor: number | null; actor_email: string | null; action: string; object_type: string; object_id: string; metadata: Record<string, unknown>; created_at: string };
 type AuditTrailPage = { count: number; limit: number; offset: number; results: AuditEvent[] };
+type LedgerAccount = { id: number; code: string; name: string; account_type: string; is_active: boolean };
+type AccountLedger = { account_id: number; account_code: string; account_name: string; opening_balance_debit_positive: string; closing_balance_debit_positive: string; entries: { entry_id: number; entry_number: string; entry_date: string; narration: string; description: string; debit: string; credit: string; running_balance: string }[] };
 
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
@@ -115,6 +117,12 @@ function App() {
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
+  const [ledgerAccounts, setLedgerAccounts] = useState<LedgerAccount[]>([]);
+  const [ledgerAccountId, setLedgerAccountId] = useState("");
+  const [ledgerStartDate, setLedgerStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
+  const [ledgerEndDate, setLedgerEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [accountLedger, setAccountLedger] = useState<AccountLedger | null>(null);
+  const [ledgerBusy, setLedgerBusy] = useState(false);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditCount, setAuditCount] = useState(0);
   const [auditAction, setAuditAction] = useState("");
@@ -333,6 +341,41 @@ function App() {
     finally { setReportsBusy(false); }
   }
 
+  async function loadLedgerAccounts() {
+    if (!tokens || !selected) return;
+    setLedgerBusy(true); setError(""); setNotice("");
+    try {
+      const rows = await api<LedgerAccount[]>(`/tenants/${selected.tenant.id}/accounting/accounts/`, tokens.access);
+      const active = rows.filter((account) => account.is_active).sort((a, b) => a.code.localeCompare(b.code));
+      setLedgerAccounts(active);
+      if (!active.length) { setLedgerAccountId(""); setAccountLedger(null); setNotice("No active accounts are available in this workspace."); }
+      else {
+        const nextId = active.some((account) => String(account.id) === ledgerAccountId) ? ledgerAccountId : String(active[0].id);
+        setLedgerAccountId(nextId);
+        setNotice("Account list loaded. Select an account and view its ledger.");
+      }
+    } catch (e) { reportError(e); }
+    finally { setLedgerBusy(false); }
+  }
+
+  async function viewAccountLedger(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tokens || !selected || !ledgerAccountId) return;
+    if (ledgerStartDate && ledgerEndDate && ledgerStartDate > ledgerEndDate) {
+      setError("Ledger start date cannot be after the end date."); setNotice(""); return;
+    }
+    setLedgerBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams();
+    if (ledgerStartDate) params.set("start_date", ledgerStartDate);
+    if (ledgerEndDate) params.set("end_date", ledgerEndDate);
+    try {
+      const data = await api<AccountLedger>(`/tenants/${selected.tenant.id}/accounting/accounts/${ledgerAccountId}/ledger/?${params.toString()}`, tokens.access);
+      setAccountLedger(data);
+      setNotice("Account ledger loaded. Balances include posted journal entries only.");
+    } catch (e) { reportError(e); }
+    finally { setLedgerBusy(false); }
+  }
+
   async function exportTrialBalance(format: "xlsx" | "pdf") {
     if (!tokens || !selected) return;
     if (trialBalanceStartDate && trialBalanceEndDate && trialBalanceStartDate > trialBalanceEndDate) {
@@ -514,6 +557,32 @@ function App() {
               {balanceSheetReport && <div className="report-block"><h3>Balance Sheet <small>As of {reportEndDate}</small></h3><div className="report-kpis"><div><small>Total assets</small><strong>{balanceSheetReport.total_assets}</strong></div><div><small>Liabilities</small><strong>{balanceSheetReport.total_liabilities}</strong></div><div><small>Equity + earnings</small><strong>{balanceSheetReport.total_liabilities_and_equity}</strong></div></div><p><span className={balanceSheetReport.is_balanced ? "member-status active" : "member-status inactive"}>{balanceSheetReport.is_balanced ? "Balanced" : "Out of balance"}</span></p></div>}
               {cashFlowReport && <div className="report-block"><h3>Cash Flow</h3><div className="report-kpis"><div><small>Opening cash / bank</small><strong>{cashFlowReport.opening_cash_and_bank}</strong></div><div><small>Net change</small><strong>{cashFlowReport.net_change_in_cash}</strong></div><div><small>Closing cash / bank</small><strong>{cashFlowReport.closing_cash_and_bank}</strong></div></div><div className="cash-flow-rows"><p><span>Operating</span><strong>{cashFlowReport.operating_cash_flow}</strong></p><p><span>Investing</span><strong>{cashFlowReport.investing_cash_flow}</strong></p><p><span>Financing</span><strong>{cashFlowReport.financing_cash_flow}</strong></p><p><span>Unclassified</span><strong>{cashFlowReport.unclassified_cash_flow}</strong></p></div><p className="muted">{cashFlowReport.classification_note}</p></div>}
               <p className="muted">Management reports only. Cash-flow classification depends on the categories assigned to counterpart GL accounts; unclassified amounts are shown separately.</p>
+            </>}
+          </section>
+
+          <section className="panel account-ledger-panel">
+            <div className="panel-heading"><div><p className="eyebrow">ACCOUNTING · PHASE 1.33</p><h2>Account ledger</h2></div><span className="count-chip">Posted entries only</span></div>
+            <p className="muted">Review an account's transactions with its opening and running balances. Only posted journal entries are included.</p>
+            <div className="ledger-toolbar">
+              <button type="button" className="button button-ghost" disabled={ledgerBusy || !selected} onClick={loadLedgerAccounts}>{ledgerBusy ? "Loading…" : "Load / refresh accounts"}</button>
+            </div>
+            {ledgerAccounts.length > 0 && <form className="ledger-filter" onSubmit={viewAccountLedger}>
+              <label>Account<select required value={ledgerAccountId} onChange={(e) => { setLedgerAccountId(e.target.value); setAccountLedger(null); }}><option value="">Select account</option>{ledgerAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name} ({account.account_type})</option>)}</select></label>
+              <label>From date<input type="date" value={ledgerStartDate} onChange={(e) => setLedgerStartDate(e.target.value)} /></label>
+              <label>To date<input type="date" value={ledgerEndDate} onChange={(e) => setLedgerEndDate(e.target.value)} /></label>
+              <button className="button button-primary" disabled={ledgerBusy || !ledgerAccountId}>{ledgerBusy ? "Loading…" : "View ledger"}</button>
+            </form>}
+            {accountLedger && <>
+              <div className="report-kpis ledger-kpis">
+                <div><small>Opening balance (Dr +)</small><strong>{accountLedger.opening_balance_debit_positive}</strong></div>
+                <div><small>Closing balance (Dr +)</small><strong>{accountLedger.closing_balance_debit_positive}</strong></div>
+                <div><small>Transactions</small><strong>{accountLedger.entries.length}</strong></div>
+              </div>
+              <div className="table-wrap ledger-table"><table><thead><tr><th>Date</th><th>Journal</th><th>Narration / description</th><th>Debit</th><th>Credit</th><th>Running balance</th></tr></thead><tbody>
+                {accountLedger.entries.map((line, index) => <tr key={`${line.entry_id}-${index}`}><td>{line.entry_date}</td><td>{line.entry_number}</td><td><strong>{line.narration}</strong>{line.description && <small>{line.description}</small>}</td><td>{line.debit}</td><td>{line.credit}</td><td>{line.running_balance}</td></tr>)}
+              </tbody></table></div>
+              {!accountLedger.entries.length && <p className="empty-state">No posted transactions match this account and date range.</p>}
+              <p className="muted">Balances are debit-positive / credit-negative net balances. This viewer is read-only.</p>
             </>}
           </section>
 
