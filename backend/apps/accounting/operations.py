@@ -765,3 +765,167 @@ class TrialBalanceExportView(APIView):
             response["Content-Disposition"] = 'attachment; filename="trial-balance.pdf"'
             return response
         raise ValidationError("format must be xlsx or pdf.")
+
+
+class FinancialStatementsDocumentExportView(APIView):
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        tenant = tenant_for(tenant_id)
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+        try:
+            start_date = date.fromisoformat(start_raw) if start_raw else None
+            end_date = date.fromisoformat(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
+        if not start_date or not end_date:
+            raise ValidationError("Both start_date and end_date are required for financial statement exports.")
+        if start_date.isoformat() != start_raw or end_date.isoformat() != end_raw:
+            raise ValidationError("Dates must use YYYY-MM-DD format.")
+        if start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
+        from .reports import ProfitAndLossView, BalanceSheetView, CashFlowStatementView
+
+        def report_data(view_class, params):
+            view = view_class()
+            view.kwargs = {"tenant_id": tenant_id}
+            return view.get(request, tenant_id).data
+
+        pnl = report_data(ProfitAndLossView, request.query_params)
+        balance = report_data(BalanceSheetView, request.query_params)
+        cash_flow = report_data(CashFlowStatementView, request.query_params)
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+
+            workbook = Workbook()
+            income = workbook.active
+            income.title = "Profit and Loss"
+            income.append(["Profit & Loss", f"{start_raw} to {end_raw}"])
+            income.append([])
+            income.append(["Income Account", "Code", "Amount"])
+            for row in pnl["income"]:
+                income.append([row["name"], row["code"], float(Decimal(row["amount"]))])
+            income.append(["Total Income", "", float(Decimal(pnl["total_income"]))])
+            income.append([])
+            income.append(["Expense Account", "Code", "Amount"])
+            for row in pnl["expenses"]:
+                income.append([row["name"], row["code"], float(Decimal(row["amount"]))])
+            income.append(["Total Expenses", "", float(Decimal(pnl["total_expenses"]))])
+            income.append(["Net Profit", "", float(Decimal(pnl["net_profit"]))])
+
+            sheet = workbook.create_sheet("Balance Sheet")
+            sheet.append(["Balance Sheet", f"As of {end_raw}"])
+            for title, key, total_key in [
+                ("Assets", "assets", "total_assets"),
+                ("Liabilities", "liabilities", "total_liabilities"),
+                ("Equity", "equity", "total_equity"),
+            ]:
+                sheet.append([])
+                sheet.append([title, "Code", "Balance"])
+                for row in balance[key]:
+                    sheet.append([row["name"], row["code"], float(Decimal(row["balance"]))])
+                sheet.append([f"Total {title}", "", float(Decimal(balance[total_key]))])
+            sheet.append(["Current and Accumulated Earnings", "", float(Decimal(balance["current_and_accumulated_earnings"]))])
+            sheet.append(["Total Liabilities and Equity", "", float(Decimal(balance["total_liabilities_and_equity"]))])
+            sheet.append(["Balanced", "", "Yes" if balance["is_balanced"] else "No"])
+
+            cash = workbook.create_sheet("Cash Flow")
+            cash.append(["Cash Flow Statement", f"{start_raw} to {end_raw}"])
+            cash.append(["Opening Cash and Bank", float(Decimal(cash_flow["opening_cash_and_bank"]))])
+            cash.append(["Operating Cash Flow", float(Decimal(cash_flow["operating_cash_flow"]))])
+            cash.append(["Investing Cash Flow", float(Decimal(cash_flow["investing_cash_flow"]))])
+            cash.append(["Financing Cash Flow", float(Decimal(cash_flow["financing_cash_flow"]))])
+            cash.append(["Unclassified Cash Flow", float(Decimal(cash_flow["unclassified_cash_flow"]))])
+            cash.append(["Net Change in Cash", float(Decimal(cash_flow["net_change_in_cash"]))])
+            cash.append(["Closing Cash and Bank", float(Decimal(cash_flow["closing_cash_and_bank"]))])
+            cash.append([])
+            cash.append(["Classification Note", cash_flow["classification_note"]])
+
+            for ws in workbook.worksheets:
+                ws.freeze_panes = "A3"
+                for row in ws.iter_rows():
+                    for cell in row:
+                        if cell.row in (1, 3) and cell.value is not None:
+                            cell.font = Font(bold=True, color="FFFFFF")
+                            cell.fill = PatternFill("solid", fgColor="183153")
+                        if isinstance(cell.value, (int, float)):
+                            cell.number_format = '#,##0.00;[Red](#,##0.00)'
+                for column in ws.columns:
+                    letter = get_column_letter(column[0].column)
+                    width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 52)
+                    ws.column_dimensions[letter].width = width
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="financial-statements.xlsx"'
+            return response
+
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.lib.units import mm
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
+
+            output = BytesIO()
+            doc = SimpleDocTemplate(output, pagesize=landscape(A4), rightMargin=12*mm, leftMargin=12*mm, topMargin=12*mm, bottomMargin=12*mm)
+            styles = getSampleStyleSheet()
+            story = [Paragraph("Financial Statements", styles["Title"]), Paragraph(f"Period: {start_raw} to {end_raw}", styles["Normal"]), Spacer(1, 5*mm)]
+
+            def add_table(title, headers, rows):
+                story.append(Paragraph(escape(title), styles["Heading2"]))
+                data = [headers] + rows
+                table = Table(data, repeatRows=1)
+                table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                    ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F6FA")]),
+                ]))
+                story.append(table)
+                story.append(Spacer(1, 4*mm))
+
+            pnl_rows = [["Income", "", ""]]
+            pnl_rows += [[escape(r["name"]), escape(r["code"]), f'{Decimal(r["amount"]):,.2f}'] for r in pnl["income"]]
+            pnl_rows += [["Total Income", "", f'{Decimal(pnl["total_income"]):,.2f}'], ["Expenses", "", ""]]
+            pnl_rows += [[escape(r["name"]), escape(r["code"]), f'{Decimal(r["amount"]):,.2f}'] for r in pnl["expenses"]]
+            pnl_rows += [["Total Expenses", "", f'{Decimal(pnl["total_expenses"]):,.2f}'], ["Net Profit", "", f'{Decimal(pnl["net_profit"]):,.2f}']]
+            add_table("Profit & Loss", ["Account", "Code", "Amount"], pnl_rows)
+
+            bs_rows = []
+            for label, key in [("Assets", "assets"), ("Liabilities", "liabilities"), ("Equity", "equity")]:
+                bs_rows.append([label, "", ""])
+                bs_rows += [[escape(r["name"]), escape(r["code"]), f'{Decimal(r["balance"]):,.2f}'] for r in balance[key]]
+            bs_rows += [["Current and Accumulated Earnings", "", f'{Decimal(balance["current_and_accumulated_earnings"]):,.2f}']]
+            bs_rows += [["Total Liabilities and Equity", "", f'{Decimal(balance["total_liabilities_and_equity"]):,.2f}']]
+            bs_rows += [["Balance Check", "", "Balanced" if balance["is_balanced"] else "Out of balance"]]
+            add_table(f"Balance Sheet — As of {end_raw}", ["Account", "Code", "Balance"], bs_rows)
+
+            cf_rows = [
+                ["Opening Cash and Bank", f'{Decimal(cash_flow["opening_cash_and_bank"]):,.2f}'],
+                ["Operating Cash Flow", f'{Decimal(cash_flow["operating_cash_flow"]):,.2f}'],
+                ["Investing Cash Flow", f'{Decimal(cash_flow["investing_cash_flow"]):,.2f}'],
+                ["Financing Cash Flow", f'{Decimal(cash_flow["financing_cash_flow"]):,.2f}'],
+                ["Unclassified Cash Flow", f'{Decimal(cash_flow["unclassified_cash_flow"]):,.2f}'],
+                ["Net Change in Cash", f'{Decimal(cash_flow["net_change_in_cash"]):,.2f}'],
+                ["Closing Cash and Bank", f'{Decimal(cash_flow["closing_cash_and_bank"]):,.2f}'],
+            ]
+            add_table("Cash Flow", ["Category", "Amount"], cf_rows)
+            story.append(Paragraph(escape(cash_flow["classification_note"]), styles["Italic"]))
+            story.append(Spacer(1, 3*mm))
+            story.append(Paragraph("Read-only management reports. Posted journal entries only; not statutory financial statements.", styles["Italic"]))
+            doc.build(story)
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="financial-statements.pdf"'
+            return response
+
+        raise ValidationError("format must be xlsx or pdf.")
