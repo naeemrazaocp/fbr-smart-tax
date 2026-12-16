@@ -112,6 +112,9 @@ function App() {
   const [balanceSheetReport, setBalanceSheetReport] = useState<BalanceSheetReport | null>(null);
   const [cashFlowReport, setCashFlowReport] = useState<CashFlowReport | null>(null);
   const [reportsBusy, setReportsBusy] = useState(false);
+  const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
+  const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditCount, setAuditCount] = useState(0);
   const [auditAction, setAuditAction] = useState("");
@@ -330,6 +333,43 @@ function App() {
     finally { setReportsBusy(false); }
   }
 
+  async function exportTrialBalance(format: "xlsx" | "pdf") {
+    if (!tokens || !selected) return;
+    if (trialBalanceStartDate && trialBalanceEndDate && trialBalanceStartDate > trialBalanceEndDate) {
+      setError("Trial Balance start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setTrialBalanceExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ export_format: format });
+    if (trialBalanceStartDate) params.set("start_date", trialBalanceStartDate);
+    if (trialBalanceEndDate) params.set("end_date", trialBalanceEndDate);
+    const path = `/tenants/${selected.tenant.id}/accounting/trial-balance/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) {
+        const raw = await response.text();
+        throw new Error(raw || `Trial Balance export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `trial-balance.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Trial Balance ${format.toUpperCase()} downloaded for the selected date range.`);
+    } catch (e) { reportError(e); }
+    finally { setTrialBalanceExportBusy(false); }
+  }
+
   function logout() {
     sessionStorage.removeItem("fbr-smart-tax-tokens");
     setTokens(null);
@@ -475,6 +515,20 @@ function App() {
               {cashFlowReport && <div className="report-block"><h3>Cash Flow</h3><div className="report-kpis"><div><small>Opening cash / bank</small><strong>{cashFlowReport.opening_cash_and_bank}</strong></div><div><small>Net change</small><strong>{cashFlowReport.net_change_in_cash}</strong></div><div><small>Closing cash / bank</small><strong>{cashFlowReport.closing_cash_and_bank}</strong></div></div><div className="cash-flow-rows"><p><span>Operating</span><strong>{cashFlowReport.operating_cash_flow}</strong></p><p><span>Investing</span><strong>{cashFlowReport.investing_cash_flow}</strong></p><p><span>Financing</span><strong>{cashFlowReport.financing_cash_flow}</strong></p><p><span>Unclassified</span><strong>{cashFlowReport.unclassified_cash_flow}</strong></p></div><p className="muted">{cashFlowReport.classification_note}</p></div>}
               <p className="muted">Management reports only. Cash-flow classification depends on the categories assigned to counterpart GL accounts; unclassified amounts are shown separately.</p>
             </>}
+          </section>
+
+          <section className="panel trial-balance-export">
+            <div className="panel-heading"><div><p className="eyebrow">ACCOUNTING · PHASE 1.32</p><h2>Trial Balance export</h2></div><span className="count-chip">Posted entries only</span></div>
+            <p className="muted">Download account-wise debit and credit balances for the selected posting-date range. Leave either date empty to keep that side open.</p>
+            <div className="trial-balance-filter">
+              <label>Period start<input type="date" value={trialBalanceStartDate} onChange={(e) => setTrialBalanceStartDate(e.target.value)} /></label>
+              <label>Period end<input type="date" value={trialBalanceEndDate} onChange={(e) => setTrialBalanceEndDate(e.target.value)} /></label>
+              <div className="trial-balance-actions">
+                <button type="button" className="button button-primary" disabled={trialBalanceExportBusy || !selected} onClick={() => exportTrialBalance("xlsx")}>{trialBalanceExportBusy ? "Preparing…" : "Download Excel"}</button>
+                <button type="button" className="button button-ghost" disabled={trialBalanceExportBusy || !selected} onClick={() => exportTrialBalance("pdf")}>Download PDF</button>
+              </div>
+            </div>
+            <p className="muted">Exports are read-only and use the active workspace. Only posted journal entries are included.</p>
           </section>
 
           {canViewAudit && <section className="panel audit-panel">
