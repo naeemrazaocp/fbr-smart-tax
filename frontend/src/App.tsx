@@ -11,6 +11,9 @@ type BankStatement = { id: number; statement_number: string; cash_bank_account_n
 type BankLine = { id: number; transaction_date: string; description: string; reference: string; amount: string; status: string; matched_journal_line_id: number | null };
 type MatchSuggestion = { journal_line: number; entry_number: string; entry_date: string; description: string; amount: string; reference_match: boolean };
 type ProfitLossReport = { total_income: string; total_expenses: string; net_profit: string; income: { code: string; name: string; amount: string }[]; expenses: { code: string; name: string; amount: string }[] };
+type ComparativeMetric = { current: string; previous: string; variance: string; variance_percent: string | null };
+type ComparativeProfitLoss = { current_period: { start_date: string; end_date: string }; previous_period: { start_date: string; end_date: string }; income: ComparativeMetric; expenses: ComparativeMetric; net_profit: ComparativeMetric; accounts: { account_id: number; code: string; name: string; category: string; current: string; previous: string; variance: string; variance_percent: string | null }[]; percentage_note: string };
+
 type BalanceSheetReport = { total_assets: string; total_liabilities: string; total_equity: string; current_and_accumulated_earnings: string; total_liabilities_and_equity: string; is_balanced: boolean; assets: { code: string; name: string; balance: string }[]; liabilities: { code: string; name: string; balance: string }[]; equity: { code: string; name: string; balance: string }[] };
 type CashFlowReport = { opening_cash_and_bank: string; operating_cash_flow: string; investing_cash_flow: string; financing_cash_flow: string; unclassified_cash_flow: string; net_change_in_cash: string; closing_cash_and_bank: string; classification_note: string };
 type AuditEvent = { id: number; actor: number | null; actor_email: string | null; action: string; object_type: string; object_id: string; metadata: Record<string, unknown>; created_at: string };
@@ -116,6 +119,8 @@ function App() {
   const [cashFlowReport, setCashFlowReport] = useState<CashFlowReport | null>(null);
   const [reportsBusy, setReportsBusy] = useState(false);
   const [financialStatementsExportBusy, setFinancialStatementsExportBusy] = useState(false);
+  const [comparativeProfitLoss, setComparativeProfitLoss] = useState<ComparativeProfitLoss | null>(null);
+  const [comparativeBusy, setComparativeBusy] = useState(false);
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
@@ -347,6 +352,25 @@ function App() {
       setNotice("Financial reports refreshed using posted journal entries.");
     } catch (e) { reportError(e); }
     finally { setReportsBusy(false); }
+  }
+
+  async function loadComparativeProfitLoss() {
+    if (!tokens || !selected) return;
+    if (!reportStartDate || !reportEndDate || reportStartDate > reportEndDate) {
+      setError("Select a valid reporting date range before comparing periods.");
+      setNotice("");
+      return;
+    }
+    setComparativeBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api<ComparativeProfitLoss>(
+        `/tenants/${selected.tenant.id}/accounting/reports/comparative-profit-and-loss/?start_date=${reportStartDate}&end_date=${reportEndDate}`,
+        tokens.access,
+      );
+      setComparativeProfitLoss(result);
+      setNotice("Comparative Profit & Loss loaded. The comparison uses the immediately preceding equal-length period.");
+    } catch (e) { reportError(e); }
+    finally { setComparativeBusy(false); }
   }
 
   async function exportFinancialStatements(format: "xlsx" | "pdf") {
@@ -760,6 +784,8 @@ function App() {
               <button className="button button-primary" disabled={reportsBusy || !selected}>{reportsBusy ? "Generating…" : "Generate reports"}</button>
             </form>
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("xlsx")}>{financialStatementsExportBusy ? "Preparing…" : "Export Excel"}</button><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("pdf")}>Export PDF</button></div>
+            <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeBusy || !selected} onClick={loadComparativeProfitLoss}>{comparativeBusy ? "Comparing…" : "Compare with previous period"}</button></div>
+            {comparativeProfitLoss && <div className="report-block"><h3>Comparative Profit &amp; Loss <small>{comparativeProfitLoss.current_period.start_date} to {comparativeProfitLoss.current_period.end_date} vs {comparativeProfitLoss.previous_period.start_date} to {comparativeProfitLoss.previous_period.end_date}</small></h3><div className="table-wrap"><table><thead><tr><th>Measure</th><th>Current</th><th>Previous</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{([{label:"Income",metric:comparativeProfitLoss.income},{label:"Expenses",metric:comparativeProfitLoss.expenses},{label:"Net profit",metric:comparativeProfitLoss.net_profit}]).map(({label,metric}) => <tr key={label}><td>{label}</td><td>{metric.current}</td><td>{metric.previous}</td><td>{metric.variance}</td><td>{metric.variance_percent === null ? "—" : `${metric.variance_percent}%`}</td></tr>)}</tbody></table></div><h4>Account-level comparison</h4><div className="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Current</th><th>Previous</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{comparativeProfitLoss.accounts.map(row => <tr key={row.account_id}><td>{row.code} · {row.name}</td><td>{row.category}</td><td>{row.current}</td><td>{row.previous}</td><td>{row.variance}</td><td>{row.variance_percent === null ? "—" : `${row.variance_percent}%`}</td></tr>)}</tbody></table></div><p className="muted">{comparativeProfitLoss.percentage_note} Only posted journal entries are included.</p></div>}
             {!profitLossReport && !balanceSheetReport && !cashFlowReport ? <p className="empty-state">Choose a reporting period and generate the Profit & Loss, Balance Sheet, and Cash Flow reports. Reports include posted journal entries only.</p> : <>
               {profitLossReport && <div className="report-block"><h3>Profit & Loss</h3><div className="report-kpis"><div><small>Total income</small><strong>{profitLossReport.total_income}</strong></div><div><small>Total expenses</small><strong>{profitLossReport.total_expenses}</strong></div><div><small>Net profit</small><strong>{profitLossReport.net_profit}</strong></div></div><div className="report-columns"><div><h4>Income accounts</h4>{profitLossReport.income.length ? profitLossReport.income.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No income activity.</p>}</div><div><h4>Expense accounts</h4>{profitLossReport.expenses.length ? profitLossReport.expenses.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No expense activity.</p>}</div></div></div>}
               {balanceSheetReport && <div className="report-block"><h3>Balance Sheet <small>As of {reportEndDate}</small></h3><div className="report-kpis"><div><small>Total assets</small><strong>{balanceSheetReport.total_assets}</strong></div><div><small>Liabilities</small><strong>{balanceSheetReport.total_liabilities}</strong></div><div><small>Equity + earnings</small><strong>{balanceSheetReport.total_liabilities_and_equity}</strong></div></div><p><span className={balanceSheetReport.is_balanced ? "member-status active" : "member-status inactive"}>{balanceSheetReport.is_balanced ? "Balanced" : "Out of balance"}</span></p></div>}
