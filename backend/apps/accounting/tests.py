@@ -691,3 +691,60 @@ class AccountingApiTests(TestCase):
         self.client.force_authenticate(self.other)
         forbidden = self.client.get(url, {**params, "export_format": "pdf"})
         self.assertEqual(forbidden.status_code, 403)
+
+
+    def test_comparative_profit_and_loss_compares_equal_previous_period(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4000", name="Income", account_type="income")
+        income_account = Account.objects.create(tenant=self.tenant, group=income_group, code="4001", name="Sales", account_type="income")
+        expense_group = AccountGroup.objects.create(tenant=self.tenant, code="5000", name="Expenses", account_type="expense")
+        expense_account = Account.objects.create(tenant=self.tenant, group=expense_group, code="5001", name="Rent", account_type="expense")
+
+        def posted_pair(number, when, account, amount, account_debit):
+            entry = JournalEntry.objects.create(
+                tenant=self.tenant, fiscal_year=self.year, period=self.period,
+                entry_number=number, entry_date=when, narration=number,
+                created_by=self.user, status=JournalEntry.Status.POSTED,
+            )
+            JournalLine.objects.create(entry=entry, account=account, debit=amount if account_debit else Decimal("0.00"), credit=Decimal("0.00") if account_debit else amount)
+            JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("0.00") if account_debit else amount, credit=amount if account_debit else Decimal("0.00"))
+
+        posted_pair("PREV-SALES", date(2026, 12, 5), income_account, Decimal("100.00"), False)
+        posted_pair("PREV-RENT", date(2026, 12, 6), expense_account, Decimal("40.00"), True)
+        posted_pair("CUR-SALES", date(2026, 12, 15), income_account, Decimal("150.00"), False)
+        posted_pair("CUR-RENT", date(2026, 12, 16), expense_account, Decimal("50.00"), True)
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="DRAFT-SALES", entry_date=date(2026, 12, 17),
+            narration="Draft excluded", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=income_account, credit=Decimal("900.00"))
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("900.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-profit-and-loss/"
+        response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-19"})
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        self.assertEqual(response.data["previous_period"], {"start_date": "2026-11-30", "end_date": "2026-12-09"})
+        self.assertEqual(response.data["income"]["current"], "150.00")
+        self.assertEqual(response.data["income"]["previous"], "100.00")
+        self.assertEqual(response.data["income"]["variance"], "50.00")
+        self.assertEqual(response.data["expenses"]["variance"], "10.00")
+        self.assertEqual(response.data["net_profit"]["current"], "100.00")
+        self.assertEqual(response.data["net_profit"]["previous"], "60.00")
+        self.assertEqual(response.data["net_profit"]["variance"], "40.00")
+        self.assertEqual(response.data["net_profit"]["variance_percent"], "66.67")
+
+        invalid = self.client.get(url, {"start_date": "2026-13-01", "end_date": "2026-12-19"})
+        self.assertEqual(invalid.status_code, 400)
+        missing = self.client.get(url, {"start_date": "2026-12-10"})
+        self.assertEqual(missing.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-19"})
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_comparative_profit_and_loss_zero_previous_period_percentage_is_null(self):
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-profit-and-loss/"
+        response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-19"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["net_profit"]["current"], "0.00")
+        self.assertEqual(response.data["net_profit"]["previous"], "0.00")
+        self.assertIsNone(response.data["net_profit"]["variance_percent"])
