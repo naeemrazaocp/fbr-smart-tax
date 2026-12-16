@@ -124,3 +124,20 @@ footer span { text-align: right; }
 .suggestion .button { justify-self: start; }
 .reconcile-footer { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 18px; }
 @media (max-width: 720px) { .bank-summary-grid { grid-template-columns: repeat(2, 1fr); } .reconcile-footer { align-items: stretch; flex-direction: column; } }
+
+
+.financial-reports { overflow: hidden; }
+.report-filter { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(190px, 1fr) auto; align-items: end; gap: 12px; margin-bottom: 18px; }
+.report-block { margin-top: 20px; padding-top: 18px; border-top: 1px solid #edf0f4; }
+.report-block h3 { margin: 0 0 13px; color: #26394d; font-family: Manrope, sans-serif; font-size: 16px; }
+.report-block h3 small { margin-left: 7px; color: #8793a2; font-family: inherit; font-size: 10px; font-weight: 500; }
+.report-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.report-kpis > div { padding: 13px; border: 1px solid #e6eaf0; border-radius: 10px; }
+.report-kpis small { display: block; color: #8290a0; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.report-kpis strong { display: block; margin-top: 7px; color: #24384c; font-size: 17px; }
+.report-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 16px; }
+.report-columns h4 { margin: 0 0 8px; color: #536477; font-size: 11px; }
+.report-columns p, .cash-flow-rows p { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 8px 0; border-bottom: 1px solid #f0f2f5; color: #657487; font-size: 11px; }
+.report-columns p strong, .cash-flow-rows p strong { color: #26394d; white-space: nowrap; }
+.cash-flow-rows { max-width: 520px; margin-top: 12px; }
+@media (max-width: 720px) { .report-filter { grid-template-columns: 1fr; } .report-kpis { grid-template-columns: 1fr; } .report-columns { grid-template-columns: 1fr; } }
