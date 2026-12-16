@@ -85,3 +85,14 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-profit-and-loss/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Both dates are required and must form a valid, non-reversed range. The previous period ends on the day before the selected start date and spans the same number of calendar days. Percentage variance is returned as null when the previous amount is zero, avoiding misleading or undefined percentages. The endpoint is read-only and does not alter accounting records. It is a management comparison, not a statutory filing.
+
+
+## Comparative Balance Sheet — Phase 1.41
+
+The Financial Reporting Center supports a year-over-year Balance Sheet comparison at the selected as-of date and the same calendar date one year earlier. The report compares Assets, Liabilities, Equity, and each account's balance, showing current, previous-year, absolute variance, and percentage variance. Only posted journal entries are included.
+
+API:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-balance-sheet/?as_of_date=YYYY-MM-DD`
+
+The date is required and must be a valid calendar date. For February 29, the prior-year comparison uses February 28. Percentage variance is null when the previous-year balance is zero. The report is tenant-scoped and read-only; it is a management comparison, not a statutory filing.
