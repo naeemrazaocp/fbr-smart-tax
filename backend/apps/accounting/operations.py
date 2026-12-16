@@ -318,11 +318,30 @@ class TrialBalanceExportView(APIView):
     def get(self, request, tenant_id):
         tenant = tenant_for(tenant_id)
         accounts = Account.objects.filter(tenant=tenant, is_active=True).order_by("code")
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+        try:
+            start_date = date.fromisoformat(start_raw) if start_raw else None
+            end_date = date.fromisoformat(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
+        if start_raw and not start_date:
+            raise ValidationError({"start_date": "Use a valid YYYY-MM-DD date."})
+        if end_raw and not end_date:
+            raise ValidationError({"end_date": "Use a valid YYYY-MM-DD date."})
+        if start_date and end_date and start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
         rows = []
         for account in accounts:
-            totals = JournalLine.objects.filter(
+            lines = JournalLine.objects.filter(
                 account=account, entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
-            ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
+            )
+            if start_date:
+                lines = lines.filter(entry__entry_date__gte=start_date)
+            if end_date:
+                lines = lines.filter(entry__entry_date__lte=end_date)
+            totals = lines.aggregate(debit=Sum("debit"), credit=Sum("credit"))
             net = (totals["debit"] or ZERO) - (totals["credit"] or ZERO)
             debit_balance = max(net, ZERO)
             credit_balance = max(-net, ZERO)
