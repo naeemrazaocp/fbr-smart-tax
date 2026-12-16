@@ -298,7 +298,7 @@ class AccountingAuditTrailExportView(APIView):
 
         response = HttpResponse(content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = 'attachment; filename="accounting-audit-trail.csv"'
-        response.write("\\ufeff")
+        response.write("\ufeff")
         writer = csv.writer(response)
         writer.writerow(["Event ID", "Created At", "Actor Email", "Actor ID", "Action", "Object Type", "Object ID", "Metadata JSON"])
         for event in qs.order_by("-created_at", "-id").iterator():
