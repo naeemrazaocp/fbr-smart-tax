@@ -346,3 +346,42 @@ class AccountingApiTests(TestCase):
         self.assertEqual(invalid_export_date.status_code, 400)
         reversed_export_dates = self.client.get(export_url, {"start_date": "2026-12-31", "end_date": "2026-01-01"})
         self.assertEqual(reversed_export_dates.status_code, 400)
+
+
+    def test_account_ledger_returns_opening_and_running_balances(self):
+        earlier = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="LEDGER-OPEN", entry_date=date(2026, 12, 2),
+            narration="Opening movement", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=earlier, account=self.cash, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=earlier, account=self.capital, credit=Decimal("100.00"))
+        current = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="LEDGER-CURRENT", entry_date=date(2026, 12, 12),
+            narration="Cash receipt", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=current, account=self.cash, debit=Decimal("25.00"))
+        JournalLine.objects.create(entry=current, account=self.capital, credit=Decimal("25.00"))
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="LEDGER-DRAFT", entry_date=date(2026, 12, 13),
+            narration="Draft must be excluded", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("900.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.cash.id}/ledger/"
+        response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["opening_balance_debit_positive"], "100.00")
+        self.assertEqual(response.data["closing_balance_debit_positive"], "125.00")
+        self.assertEqual(len(response.data["entries"]), 1)
+        self.assertEqual(response.data["entries"][0]["entry_number"], "LEDGER-CURRENT")
+        self.assertEqual(response.data["entries"][0]["running_balance"], "125.00")
+
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url)
+        self.assertEqual(forbidden.status_code, 403)
+        foreign_url = f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.capital.id + 99999}/ledger/"
+        missing = self.client.get(foreign_url)
+        self.assertEqual(missing.status_code, 403)
