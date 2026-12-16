@@ -121,6 +121,7 @@ function App() {
   const [auditEndDate, setAuditEndDate] = useState("");
   const [auditOffset, setAuditOffset] = useState(0);
   const [auditBusy, setAuditBusy] = useState(false);
+  const [auditExportBusy, setAuditExportBusy] = useState(false);
   const auditPageSize = 25;
 
 
@@ -262,6 +263,41 @@ function App() {
       setNotice("Audit trail loaded. Events are displayed newest first.");
     } catch (e) { reportError(e); }
     finally { setAuditBusy(false); }
+  }
+
+  async function exportAuditTrail() {
+    if (!tokens || !selected || !canViewAudit) return;
+    setAuditExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams();
+    if (auditAction.trim()) params.set("action", auditAction.trim());
+    if (auditObjectType.trim()) params.set("object_type", auditObjectType.trim());
+    if (auditObjectId.trim()) params.set("object_id", auditObjectId.trim());
+    if (auditStartDate) params.set("start_date", auditStartDate);
+    if (auditEndDate) params.set("end_date", auditEndDate);
+    const path = `/tenants/${selected.tenant.id}/accounting/audit-trail/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) {
+        const raw = await response.text();
+        throw new Error(raw || `Export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "accounting-audit-trail.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice("Filtered audit trail CSV export downloaded.");
+    } catch (e) { reportError(e); }
+    finally { setAuditExportBusy(false); }
   }
 
   function clearAuditFilters() {
@@ -442,7 +478,7 @@ function App() {
           </section>
 
           {canViewAudit && <section className="panel audit-panel">
-            <div className="panel-heading"><div><p className="eyebrow">GOVERNANCE · PHASE 1.30</p><h2>Accounting audit trail</h2></div><span className="count-chip">{auditCount} matching events</span></div>
+            <div className="panel-heading"><div><p className="eyebrow">GOVERNANCE · PHASE 1.31</p><h2>Accounting audit trail</h2></div><div className="audit-heading-actions"><span className="count-chip">{auditCount} matching events</span><button type="button" className="button button-small button-ghost" disabled={auditExportBusy} onClick={exportAuditTrail}>{auditExportBusy ? "Exporting…" : "Export filtered CSV"}</button></div></div>
             <form className="audit-filters" onSubmit={(event) => loadAuditTrail(event, 0)}>
               <label>Action<input value={auditAction} onChange={(e) => setAuditAction(e.target.value)} placeholder="e.g. journal_reversed" /></label>
               <label>Object type<input value={auditObjectType} onChange={(e) => setAuditObjectType(e.target.value)} placeholder="e.g. JournalEntry" /></label>
