@@ -256,6 +256,62 @@ class AccountingAuditTrailView(APIView):
         })
 
 
+class AccountingAuditTrailExportView(APIView):
+    permission_classes = [CanManageAccounting]
+
+    def get(self, request, tenant_id):
+        import csv
+        import json
+
+        tenant = tenant_for(tenant_id)
+        qs = AccountingAuditEvent.objects.filter(tenant=tenant).select_related("actor")
+        action = request.query_params.get("action", "").strip()
+        object_type = request.query_params.get("object_type", "").strip()
+        object_id = request.query_params.get("object_id", "").strip()
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+
+        if action:
+            qs = qs.filter(action=action)
+        if object_type:
+            qs = qs.filter(object_type=object_type)
+        if object_id:
+            qs = qs.filter(object_id=object_id)
+        if start_raw:
+            try:
+                start_date = date.fromisoformat(start_raw)
+            except ValueError:
+                raise ValidationError({"start_date": "Use a valid YYYY-MM-DD date."})
+            qs = qs.filter(created_at__date__gte=start_date)
+        if end_raw:
+            try:
+                end_date = date.fromisoformat(end_raw)
+            except ValueError:
+                raise ValidationError({"end_date": "Use a valid YYYY-MM-DD date."})
+            qs = qs.filter(created_at__date__lte=end_date)
+        if start_raw and end_raw and start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
+        def safe_cell(value):
+            value = "" if value is None else str(value)
+            return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="accounting-audit-trail.csv"'
+        response.write("\\ufeff")
+        writer = csv.writer(response)
+        writer.writerow(["Event ID", "Created At", "Actor Email", "Actor ID", "Action", "Object Type", "Object ID", "Metadata JSON"])
+        for event in qs.order_by("-created_at", "-id").iterator():
+            writer.writerow([
+                event.id, event.created_at.isoformat(),
+                safe_cell(event.actor.email if event.actor else ""),
+                event.actor_id, safe_cell(event.action), safe_cell(event.object_type),
+                safe_cell(event.object_id),
+                safe_cell(json.dumps(event.metadata, ensure_ascii=False, sort_keys=True)),
+            ])
+        return response
+
+
 class TrialBalanceExportView(APIView):
     permission_classes = [IsActiveAccountingMember]
 
