@@ -124,6 +124,7 @@ function App() {
   const [ledgerEndDate, setLedgerEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [accountLedger, setAccountLedger] = useState<AccountLedger | null>(null);
   const [ledgerBusy, setLedgerBusy] = useState(false);
+  const [accountLedgerExportBusy, setAccountLedgerExportBusy] = useState(false);
   const [generalLedgerStart, setGeneralLedgerStart] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [generalLedgerEnd, setGeneralLedgerEnd] = useState(() => new Date().toISOString().slice(0, 10));
   const [generalLedger, setGeneralLedger] = useState<GeneralLedger | null>(null);
@@ -437,6 +438,43 @@ function App() {
     finally { setLedgerBusy(false); }
   }
 
+  async function exportAccountLedgerCSV() {
+    if (!tokens || !selected || !accountLedger || !ledgerAccountId) return;
+    if (ledgerStartDate && ledgerEndDate && ledgerStartDate > ledgerEndDate) {
+      setError("Ledger start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setAccountLedgerExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams();
+    if (ledgerStartDate) params.set("start_date", ledgerStartDate);
+    if (ledgerEndDate) params.set("end_date", ledgerEndDate);
+    const path = `/tenants/${selected.tenant.id}/accounting/accounts/${ledgerAccountId}/ledger/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) {
+        const raw = await response.text();
+        throw new Error(raw || `Account Ledger export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "account-ledger.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice("Account Ledger CSV downloaded for the selected account and date range.");
+    } catch (e) { reportError(e); }
+    finally { setAccountLedgerExportBusy(false); }
+  }
+
   async function exportTrialBalance(format: "xlsx" | "pdf") {
     if (!tokens || !selected) return;
     if (trialBalanceStartDate && trialBalanceEndDate && trialBalanceStartDate > trialBalanceEndDate) {
@@ -647,6 +685,7 @@ function App() {
             <p className="muted">Review an account's transactions with its opening and running balances. Only posted journal entries are included.</p>
             <div className="ledger-toolbar">
               <button type="button" className="button button-ghost" disabled={ledgerBusy || !selected} onClick={loadLedgerAccounts}>{ledgerBusy ? "Loading…" : "Load / refresh accounts"}</button>
+              <button type="button" className="button button-small button-ghost" disabled={accountLedgerExportBusy || !selected || !accountLedger} onClick={exportAccountLedgerCSV}>{accountLedgerExportBusy ? "Exporting…" : "Export CSV"}</button>
             </div>
             {ledgerAccounts.length > 0 && <form className="ledger-filter" onSubmit={viewAccountLedger}>
               <label>Account<select required value={ledgerAccountId} onChange={(e) => { setLedgerAccountId(e.target.value); setAccountLedger(null); }}><option value="">Select account</option>{ledgerAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name} ({account.account_type})</option>)}</select></label>
