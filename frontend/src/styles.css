@@ -107,3 +107,20 @@ footer span { text-align: right; }
   footer { flex-direction: column; }
   footer span { text-align: left; }
 }
+
+.bank-panel { overflow: hidden; }
+.statement-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; margin-bottom: 18px; }
+.statement-choice { display: grid; gap: 6px; padding: 13px; border: 1px solid #e2e8ef; border-radius: 11px; color: #435166; background: #fff; text-align: left; }
+.statement-choice.selected { border-color: #159b95; background: #f0faf9; }
+.statement-choice strong { color: #24384c; font-size: 13px; }
+.statement-choice span, .statement-choice small { color: #7b8797; font-size: 10px; }
+.bank-summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
+.bank-summary-grid > div { padding: 13px; border: 1px solid #e6eaf0; border-radius: 11px; }
+.bank-summary-grid small { display: block; color: #8290a0; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.bank-summary-grid strong { display: block; margin-top: 7px; color: #24384c; font-size: 17px; }
+.match-actions { display: grid; gap: 8px; min-width: 180px; }
+.suggestion { display: grid; gap: 5px; padding: 9px; border: 1px solid #dcece8; border-radius: 9px; background: #f6fbfa; white-space: normal; }
+.suggestion small, .suggestion span { color: #607286; font-size: 10px; }
+.suggestion .button { justify-self: start; }
+.reconcile-footer { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 18px; }
+@media (max-width: 720px) { .bank-summary-grid { grid-template-columns: repeat(2, 1fr); } .reconcile-footer { align-items: stretch; flex-direction: column; } }
