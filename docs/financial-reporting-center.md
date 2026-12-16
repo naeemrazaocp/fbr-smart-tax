@@ -54,3 +54,14 @@ The viewer calls:
 `GET /api/v1/tenants/{tenant_id}/accounting/accounts/{account_id}/ledger/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Dates are optional and must use valid `YYYY-MM-DD` values; the start date cannot follow the end date. The endpoint is tenant-scoped and requires active tenant membership. Draft journals are excluded. The panel is read-only and does not create, edit, reverse, or post accounting entries.
+
+
+## General Ledger viewer — Phase 1.34
+
+The workspace dashboard includes a General Ledger panel that lists journal lines across all tenant accounts for an optional posting-date range. Each row shows posting date, journal number, account code and name, narration/description, debit, and credit. Summary totals are calculated from the displayed lines.
+
+The viewer calls:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/general-ledger/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Dates are optional and must be valid `YYYY-MM-DD` values; the start date cannot follow the end date. The endpoint is tenant-scoped and requires active tenant membership. Only posted journal entries are included. This is a read-only management report; it does not create or change accounting records.
