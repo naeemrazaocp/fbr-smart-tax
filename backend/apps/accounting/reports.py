@@ -328,3 +328,80 @@ class ComparativeProfitAndLossView(TenantReportView):
             "accounts": rows,
             "percentage_note": "Variance percentage is unavailable when the previous-period amount is zero.",
         })
+
+
+class ComparativeBalanceSheetView(TenantReportView):
+    """Compare balance sheet balances at the selected date and same date one year earlier."""
+
+    def get(self, request, tenant_id):
+        tenant = self.get_tenant()
+        raw = request.query_params.get("as_of_date", "").strip()
+        try:
+            current_date = date.fromisoformat(raw) if raw else None
+        except ValueError:
+            raise ValidationError("as_of_date must be a valid calendar date in YYYY-MM-DD format.")
+        if not current_date or current_date.isoformat() != raw:
+            raise ValidationError("A valid as_of_date in YYYY-MM-DD format is required.")
+        try:
+            previous_date = current_date.replace(year=current_date.year - 1)
+        except ValueError:
+            previous_date = current_date.replace(year=current_date.year - 1, day=28)
+
+        def balances_at(as_of):
+            result = {}
+            for account_type, normal_credit in [
+                (AccountGroup.AccountType.ASSET, False),
+                (AccountGroup.AccountType.LIABILITY, True),
+                (AccountGroup.AccountType.EQUITY, True),
+            ]:
+                for item in account_totals(tenant, account_type, end=as_of):
+                    debit = item["debit_total"] or ZERO
+                    credit = item["credit_total"] or ZERO
+                    amount = credit - debit if normal_credit else debit - credit
+                    result[item["account_id"]] = {
+                        "account_id": item["account_id"], "code": item["account__code"],
+                        "name": item["account__name"], "category": account_type,
+                        "balance": amount,
+                    }
+            return result
+
+        current = balances_at(current_date)
+        previous = balances_at(previous_date)
+
+        def metric(now, before):
+            variance = now - before
+            percent = variance / abs(before) * Decimal("100") if before != ZERO else None
+            return {
+                "current": f"{now:.2f}", "previous": f"{before:.2f}",
+                "variance": f"{variance:.2f}",
+                "variance_percent": f"{percent:.2f}" if percent is not None else None,
+            }
+
+        accounts = []
+        for account_id in sorted(set(current) | set(previous), key=lambda key: (current.get(key) or previous[key])["code"]):
+            row = current.get(account_id) or previous[account_id]
+            now = current.get(account_id, {}).get("balance", ZERO)
+            before = previous.get(account_id, {}).get("balance", ZERO)
+            accounts.append({
+                "account_id": account_id, "code": row["code"], "name": row["name"],
+                "category": row["category"], **metric(now, before),
+            })
+
+        def category_total(data, category):
+            return sum((row["balance"] for row in data.values() if row["category"] == category), ZERO)
+
+        totals = {}
+        for label, category in [
+            ("assets", AccountGroup.AccountType.ASSET),
+            ("liabilities", AccountGroup.AccountType.LIABILITY),
+            ("equity", AccountGroup.AccountType.EQUITY),
+        ]:
+            totals[label] = metric(category_total(current, category), category_total(previous, category))
+
+        return Response({
+            "current_as_of_date": current_date.isoformat(),
+            "previous_as_of_date": previous_date.isoformat(),
+            "assets": totals["assets"], "liabilities": totals["liabilities"],
+            "equity": totals["equity"], "accounts": accounts,
+            "percentage_note": "Variance percentage is unavailable when the previous-year balance is zero.",
+        })
