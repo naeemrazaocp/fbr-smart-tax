@@ -132,3 +132,15 @@ The selected account ledger can now be downloaded as Excel or PDF, using the sam
 | GET | `accounts/{account_id}/ledger/document-export/?export_format=pdf` | Download a printable landscape PDF |
 
 Both formats include account identity, selected period, an explicit opening balance, posted transactions, debit and credit totals, and the closing debit-positive balance. Draft journals are excluded. The endpoint validates tenant/account ownership, active membership, calendar dates, and date-range order. The dashboard exposes both downloads after an account ledger has been loaded. These are read-only management reports, not statutory financial statements.
+
+
+## Phase 1.38 — General Ledger Excel and PDF Export
+
+The workspace-wide General Ledger supports formatted Excel and printable PDF exports alongside CSV:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `general-ledger/document-export/?export_format=xlsx` | Download a formatted Excel workbook |
+| GET | `general-ledger/document-export/?export_format=pdf` | Download a printable landscape PDF |
+
+Both formats use the selected posting-date range, include posted journal lines across all tenant accounts, and show debit and credit totals. Draft journals are excluded. The endpoint validates active tenant membership and date ranges; spreadsheet text cells are protected against formula injection. The dashboard exposes both downloads after loading the General Ledger. This is a read-only management report, not a statutory filing.
