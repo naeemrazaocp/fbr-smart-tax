@@ -157,3 +157,12 @@ The Financial Reporting Center can export Profit & Loss, Balance Sheet, and Cash
 | GET | `reports/document-export/?export_format=pdf&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Download a combined printable financial statement report |
 
 Both dates are required and validated. The export reuses the existing tenant-scoped report calculations and includes posted journal entries only. The dashboard enables Excel/PDF downloads after all three reports have loaded. These are read-only management reports, not statutory financial statements or FBR filings. Cash-flow classification limitations continue to apply.
+
+
+## Comparative Profit & Loss — Phase 1.40
+
+Use **Compare with previous period** in the Financial Reporting Center after choosing a valid date range. The API compares the selected dates against the immediately preceding equal-length period and returns summary and account-level income, expense, and net-profit variances.
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-profit-and-loss/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Both dates are required. Draft journals are excluded. When the previous amount is zero, percentage variance is null. The endpoint is tenant-scoped and read-only.
