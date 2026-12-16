@@ -324,3 +324,8 @@ The workspace dashboard includes a General Ledger panel for viewing posted journ
 ### Phase 1.35 — General Ledger CSV Export
 
 The workspace General Ledger now supports downloading the loaded date-filtered report as a UTF-8 CSV file. The export includes posted journal lines across all accounts, with journal and account details, debit, and credit. It is tenant-scoped and read-only, excludes drafts, validates date ranges, and protects text fields against spreadsheet formula injection. See [Accounting Core documentation](docs/accounting-core.md#phase-135--general-ledger-csv-export).
+
+
+### Phase 1.36 — Account Ledger CSV Export
+
+The Account Ledger panel now supports exporting the selected account and date-filtered activity to UTF-8 CSV. The file starts with an explicit opening-balance row, then lists posted transactions with debit-positive running balances. It is tenant-scoped, read-only, excludes drafts, validates date ranges, and protects spreadsheet text fields against formula injection. See [Accounting Core documentation](docs/accounting-core.md#phase-136--account-ledger-csv-export).
