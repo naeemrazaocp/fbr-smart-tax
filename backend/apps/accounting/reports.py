@@ -18,10 +18,13 @@ ZERO = Decimal("0.00")
 def report_dates(request):
     start_raw = request.query_params.get("start_date")
     end_raw = request.query_params.get("end_date")
-    start = parse_date(start_raw) if start_raw else None
-    end = parse_date(end_raw) if end_raw else None
+    try:
+        start = parse_date(start_raw) if start_raw else None
+        end = parse_date(end_raw) if end_raw else None
+    except ValueError:
+        raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
     if (start_raw and not start) or (end_raw and not end):
-        raise ValidationError("Dates must use YYYY-MM-DD format.")
+        raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
     if start and end and start > end:
         raise ValidationError("start_date cannot be after end_date.")
     return start, end
