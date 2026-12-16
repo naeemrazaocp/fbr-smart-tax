@@ -43,3 +43,14 @@ The workspace dashboard includes a Trial Balance export panel with Excel (XLSX) 
 `GET /api/v1/tenants/{tenant_id}/accounting/trial-balance/export/?export_format=xlsx&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Use `export_format=pdf` for PDF. Dates are optional but must be valid calendar dates, and the start date cannot be after the end date. Access requires an active tenant membership. The feature is read-only and does not post or alter accounting records.
+
+
+## Account ledger viewer — Phase 1.33
+
+The workspace dashboard provides an Account Ledger panel. Load the active workspace's accounts, select an account, choose an optional posting-date range, and view its posted journal transactions. The ledger displays the debit-positive net opening balance before the selected start date, each transaction's debit and credit, and a running debit-positive net balance. Credit balances appear as negative net balances.
+
+The viewer calls:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/accounts/{account_id}/ledger/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Dates are optional and must use valid `YYYY-MM-DD` values; the start date cannot follow the end date. The endpoint is tenant-scoped and requires active tenant membership. Draft journals are excluded. The panel is read-only and does not create, edit, reverse, or post accounting entries.
