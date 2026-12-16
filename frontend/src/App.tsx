@@ -7,6 +7,11 @@ type Member = { id: number; email: string; username: string; role: Role; is_acti
 type Invitation = { id: number; email: string; role: Role; created_at: string; expires_at: string; accepted_at: string | null; revoked_at: string | null };
 type Tokens = { access: string; refresh: string };
 
+type BankStatement = { id: number; statement_number: string; cash_bank_account_name: string; start_date: string; end_date: string; opening_balance: string; closing_balance: string; status: string; total_lines: number; matched_lines: number; unmatched_lines: number; statement_movement: string; book_movement: string; expected_bank_closing_balance: string; expected_book_closing_balance: string; difference: string };
+type BankLine = { id: number; transaction_date: string; description: string; reference: string; amount: string; status: string; matched_journal_line_id: number | null };
+type MatchSuggestion = { journal_line: number; entry_number: string; entry_date: string; description: string; amount: string; reference_match: boolean };
+
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 const roleLabels: Record<Role, string> = {
   owner: "Owner", admin: "Administrator", accountant: "Accountant", staff: "Staff", viewer: "Viewer",
@@ -91,6 +96,11 @@ function App() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get("token") || "");
+  const [bankStatements, setBankStatements] = useState<BankStatement[]>([]);
+  const [activeStatementId, setActiveStatementId] = useState<number | null>(null);
+  const [bankLines, setBankLines] = useState<BankLine[]>([]);
+  const [suggestions, setSuggestions] = useState<Record<number, MatchSuggestion[]>>({});
+  const [bankBusy, setBankBusy] = useState(false);
 
   const selected = useMemo(() => memberships.find((m) => m.tenant.id === selectedId) || memberships[0], [memberships, selectedId]);
   const canManage = selected?.role === "owner" || selected?.role === "admin";
@@ -142,6 +152,68 @@ function App() {
       setInvitations([]);
     }
   }, [tokens, selected?.tenant.id, selected?.role, loadWorkspace]);
+
+
+  const loadBankStatements = useCallback(async (access: string, tenantId: string) => {
+    const rows = await api<BankStatement[]>(`/tenants/${tenantId}/treasury/bank-statements/dashboard/`, access);
+    setBankStatements(rows);
+    setActiveStatementId((current) => rows.some((row) => row.id === current) ? current : rows[0]?.id ?? null);
+  }, []);
+
+  const loadBankLines = useCallback(async (access: string, tenantId: string, statementId: number) => {
+    const rows = await api<BankLine[]>(`/tenants/${tenantId}/treasury/bank-statements/${statementId}/lines/`, access);
+    setBankLines(rows);
+    setSuggestions({});
+  }, []);
+
+  useEffect(() => {
+    if (!tokens || !selected?.tenant.id) {
+      setBankStatements([]); setBankLines([]); setActiveStatementId(null); return;
+    }
+    loadBankStatements(tokens.access, selected.tenant.id).catch(reportError);
+  }, [tokens, selected?.tenant.id, loadBankStatements]);
+
+  useEffect(() => {
+    if (!tokens || !selected?.tenant.id || !activeStatementId) { setBankLines([]); return; }
+    loadBankLines(tokens.access, selected.tenant.id, activeStatementId).catch(reportError);
+  }, [tokens, selected?.tenant.id, activeStatementId, loadBankLines]);
+
+  async function findSuggestions(line: BankLine) {
+    if (!tokens || !selected || !activeStatementId) return;
+    setBankBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api<{ suggestions: MatchSuggestion[] }>(
+        `/tenants/${selected.tenant.id}/treasury/bank-statements/${activeStatementId}/lines/${line.id}/suggestions/`, tokens.access);
+      setSuggestions((current) => ({ ...current, [line.id]: result.suggestions }));
+    } catch (e) { reportError(e); }
+    finally { setBankBusy(false); }
+  }
+
+  async function confirmMatch(line: BankLine, candidate: MatchSuggestion) {
+    if (!tokens || !selected || !activeStatementId) return;
+    setBankBusy(true); setError(""); setNotice("");
+    try {
+      await api(`/tenants/${selected.tenant.id}/treasury/bank-statements/${activeStatementId}/lines/${line.id}/match/`, tokens.access,
+        { method: "POST", body: JSON.stringify({ journal_line: candidate.journal_line }) });
+      await loadBankLines(tokens.access, selected.tenant.id, activeStatementId);
+      await loadBankStatements(tokens.access, selected.tenant.id);
+      setNotice("Bank statement line matched after your approval.");
+    } catch (e) { reportError(e); }
+    finally { setBankBusy(false); }
+  }
+
+  async function reconcileBankStatement() {
+    if (!tokens || !selected || !activeStatementId) return;
+    setBankBusy(true); setError(""); setNotice("");
+    try {
+      const result = await api<{ status: string; message?: string }>(
+        `/tenants/${selected.tenant.id}/treasury/bank-statements/${activeStatementId}/reconcile/`, tokens.access, { method: "POST" });
+      if (result.status === "reconciled") setNotice("Statement successfully reconciled and locked.");
+      else setNotice(result.message || "The statement still has a balance difference.");
+      await loadBankStatements(tokens.access, selected.tenant.id);
+    } catch (e) { reportError(e); }
+    finally { setBankBusy(false); }
+  }
 
   function logout() {
     sessionStorage.removeItem("fbr-smart-tax-tokens");
@@ -274,7 +346,21 @@ function App() {
             {memberships.length > 0 ? <label className="workspace-select">Switch workspace<select value={selected?.tenant.id || ""} onChange={(e) => setSelectedId(e.target.value)}>{memberships.map((m) => <option key={m.tenant.id} value={m.tenant.id}>{m.tenant.name} · {roleLabels[m.role]}</option>)}</select></label> : <p className="muted">You do not belong to a workspace yet. Create one below or accept an invitation.</p>}
           </section>
 
-          {selected && <>
+
+            <section className="panel bank-panel">
+              <div className="panel-heading"><div><p className="eyebrow">TREASURY · PHASE 1.27</p><h2>Bank reconciliation</h2></div><span className="count-chip">{bankStatements.length} statements</span></div>
+              {bankStatements.length === 0 ? <p className="empty-state">No bank statements yet. Create a statement through the treasury API, then it will appear here.</p> : <>
+                <div className="statement-list">{bankStatements.map((statement) => <button key={statement.id} className={activeStatementId === statement.id ? "statement-choice selected" : "statement-choice"} onClick={() => setActiveStatementId(statement.id)}><strong>{statement.statement_number}</strong><span>{statement.cash_bank_account_name} · {statement.start_date} to {statement.end_date}</span><small>{statement.matched_lines}/{statement.total_lines} matched · {statement.status}</small></button>)}</div>
+                {bankStatements.filter((item) => item.id === activeStatementId).map((statement) => <div key={statement.id}>
+                  <div className="bank-summary-grid"><div><small>UNMATCHED</small><strong>{statement.unmatched_lines}</strong></div><div><small>BANK CLOSING</small><strong>{statement.closing_balance}</strong></div><div><small>BOOK CLOSING</small><strong>{statement.expected_book_closing_balance}</strong></div><div><small>DIFFERENCE</small><strong>{statement.difference}</strong></div></div>
+                  <div className="table-wrap"><table><thead><tr><th>Date / Details</th><th>Reference</th><th>Amount</th><th>Status / Action</th></tr></thead><tbody>
+                    {bankLines.map((line) => <tr key={line.id}><td><strong>{line.transaction_date}</strong><small>{line.description || "—"}</small></td><td>{line.reference || "—"}</td><td>{line.amount}</td><td>{line.status === "matched" ? <span className="member-status active">Matched</span> : <div className="match-actions"><button className="button button-small button-ghost" disabled={bankBusy || statement.status !== "open"} onClick={() => findSuggestions(line)}>Find matches</button>{suggestions[line.id]?.map((candidate) => <div className="suggestion" key={candidate.journal_line}><small>{candidate.entry_number} · {candidate.entry_date}{candidate.reference_match ? " · Reference hint" : ""}</small><span>{candidate.description} · {candidate.amount}</span><button className="button button-small button-primary" disabled={bankBusy} onClick={() => confirmMatch(line, candidate)}>Approve match</button></div>)}</div>}</td></tr>)}
+                  </tbody></table></div>
+                  <div className="reconcile-footer"><span className="muted">Only exact-amount posted entries are suggested. Every match requires manual approval.</span><button className="button button-primary" disabled={bankBusy || statement.status !== "open" || statement.unmatched_lines > 0} onClick={reconcileBankStatement}>Reconcile statement</button></div>
+                </div>)}
+              </>}
+            </section>
+\n          {selected && <>
             <section className="stats-grid">
               <article className="stat-card"><span>TEAM MEMBERS</span><strong>{members.length}</strong><small>Including inactive memberships</small></article>
               <article className="stat-card"><span>INVITATIONS</span><strong>{invitations.filter((i) => !i.accepted_at && !i.revoked_at && new Date(i.expires_at) > new Date()).length}</strong><small>Pending invitations</small></article>
@@ -293,7 +379,7 @@ function App() {
           <section className="panel create-workspace"><div className="panel-heading"><div><p className="eyebrow">NEW BUSINESS</p><h2>Create a workspace</h2></div></div><form onSubmit={createTenant} className="form-grid two-columns"><label>Business / workspace name<input required value={tenantName} onChange={(e) => setTenantName(e.target.value)} placeholder="Example: ABC Traders" /></label><label>Workspace slug<input required value={tenantSlug} onChange={(e) => setTenantSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} placeholder="abc-traders" /></label><label>Legal name<input value={legalName} onChange={(e) => setLegalName(e.target.value)} /></label><label>NTN / Tax registration number<input value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} /></label><button className="button button-primary" disabled={busy}>Create workspace</button></form></section>
         </div>
       )}
-      <footer>© {new Date().getFullYear()} OraSoft Technologies <span>FBR Smart Tax ERP · Team Management</span></footer>
+      <footer>© {new Date().getFullYear()} OraSoft Technologies <span>FBR Smart Tax ERP · Accounting, Tax & Treasury</span></footer>
     </main>
   );
 }
