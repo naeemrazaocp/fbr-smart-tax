@@ -332,7 +332,7 @@ class AccountingApiTests(TestCase):
             ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
             ("pdf", "application/pdf"),
         ]:
-            export = self.client.get(export_url, {"export_format": fmt})
+            export = self.client.get(export_url, {"export_format": fmt, "start_date": "2026-01-01", "end_date": "2026-12-31"})
             self.assertEqual(
                 export.status_code, 200,
                 f"{fmt} export failed at {export_url} via {resolved.view_name}; "
@@ -342,3 +342,7 @@ class AccountingApiTests(TestCase):
             )
             self.assertEqual(export["Content-Type"], content_type)
             self.assertTrue(len(export.content) > 100)
+        invalid_export_date = self.client.get(export_url, {"export_format": "xlsx", "start_date": "2026-13-01"})
+        self.assertEqual(invalid_export_date.status_code, 400)
+        reversed_export_dates = self.client.get(export_url, {"start_date": "2026-12-31", "end_date": "2026-01-01"})
+        self.assertEqual(reversed_export_dates.status_code, 400)
