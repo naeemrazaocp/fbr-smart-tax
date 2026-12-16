@@ -598,6 +598,7 @@ class AccountingApiTests(TestCase):
         self.client.force_authenticate(self.other)
         forbidden = self.client.get(url, {"export_format": "xlsx"})
         self.assertEqual(forbidden.status_code, 403)
+        self.client.force_authenticate(self.user)
         foreign_account = self.client.get(
             f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/{self.capital.id + 99999}/ledger/document-export/",
             {"export_format": "pdf"},
