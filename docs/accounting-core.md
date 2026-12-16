@@ -108,3 +108,14 @@ Download the complete filtered General Ledger as a UTF-8 CSV file:
 | GET | `general-ledger/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Export posted journal lines for the optional posting-date range |
 
 The export is tenant-scoped, read-only, and available to active tenant members. It includes posting date, journal number, account code/name, journal narration, line description, debit, and credit. Draft entries are excluded. Either date may be omitted; invalid calendar dates and reversed ranges are rejected. Text fields are protected against spreadsheet formula injection. The dashboard enables **Export CSV** after the General Ledger has been loaded and uses the same date filters.
+
+
+## Phase 1.36 — Account Ledger CSV Export
+
+Download an account-specific ledger using the same optional posting-date filters as the Account Ledger viewer:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `accounts/{account_id}/ledger/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Export one tenant account's posted ledger activity |
+
+The UTF-8 CSV contains an explicit opening-balance row followed by posted transactions and their debit-positive running balances. It includes account and journal details, debit, and credit. Drafts are excluded; account and tenant ownership are validated; invalid calendar dates and reversed ranges are rejected. Text fields are protected against spreadsheet formula injection. The dashboard enables **Export CSV** after the selected account ledger has loaded.
