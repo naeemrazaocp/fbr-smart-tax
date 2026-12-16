@@ -1,6 +1,6 @@
 from datetime import date
 from decimal import Decimal\nfrom django.utils import timezone
-from apps.accounting.models import Account, AccountGroup
+from apps.accounting.models import Account, AccountGroup, AccountingPeriod, FiscalYear
 from apps.treasury.models import BankStatement, BankStatementLine, CashBankAccount, CustomerReceipt
 from apps.sales.tests import SalesApiTests
 from apps.purchasing.tests import PurchasingApiTests
@@ -135,7 +135,7 @@ class TreasuryApiTests(SalesApiTests):
         )
         invoice_id = self._posted_sales_invoice("SI-SUGGEST")
         journal = JournalEntry.objects.create(
-            tenant=self.tenant, fiscal_year=self.fiscal_year, period=self.period,
+            tenant=self.tenant, fiscal_year=FiscalYear.objects.get(tenant=self.tenant), period=AccountingPeriod.objects.get(fiscal_year__tenant=self.tenant),
             entry_number="BANK-SUG-001", entry_date=date(2026, 12, 10),
             narration="Suggested bank deposit", status=JournalEntry.Status.POSTED,
             created_by=self.user, posted_at=timezone.now(), entry_kind="normal",
