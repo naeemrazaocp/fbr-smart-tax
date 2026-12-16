@@ -36,3 +36,9 @@ Events are ordered newest first. A request with invalid dates, a start date afte
 - This endpoint does not create, edit, or delete audit events.
 - It exposes the audit events currently written by application workflows. It does not imply that every read or every business action in the product is already audited.
 - Audit metadata may contain business context; protect access to this endpoint and avoid placing secrets or credentials in audit metadata.
+
+## Dashboard viewer
+
+The workspace dashboard includes a read-only Audit Trail panel for Owner, Administrator, and Accountant roles. It supports the same action, object type, object ID, and date filters described above. The panel requests 25 events per page and provides Previous/Next navigation. It displays event time, actor, object reference, and JSON metadata.
+
+The panel only appears for roles authorized to use the audit-trail API. The endpoint remains the security boundary and independently enforces active tenant membership and accounting-management permissions. The viewer does not expose create, update, or delete operations.
