@@ -604,3 +604,54 @@ class AccountingApiTests(TestCase):
             {"export_format": "pdf"},
         )
         self.assertEqual(foreign_account.status_code, 404)
+
+    def test_general_ledger_excel_and_pdf_exports_are_filtered_and_exclude_drafts(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-DOC-CURRENT", entry_date=date(2026, 12, 12),
+            narration="Current posting", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("80.00"), description="Cash in")
+        JournalLine.objects.create(entry=entry, account=self.capital, credit=Decimal("80.00"))
+        outside = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-DOC-OUTSIDE", entry_date=date(2026, 12, 2),
+            narration="Outside range", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=outside, account=self.cash, debit=Decimal("12.00"))
+        draft = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="GL-DOC-DRAFT", entry_date=date(2026, 12, 13),
+            narration="Draft", created_by=self.user,
+        )
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("700.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/general-ledger/document-export/"
+        params = {"start_date": "2026-12-10", "end_date": "2026-12-31"}
+        xlsx = self.client.get(url, {**params, "export_format": "xlsx"})
+        self.assertEqual(xlsx.status_code, 200, getattr(xlsx, "data", None))
+        self.assertIn("spreadsheetml", xlsx["Content-Type"])
+        sheet = load_workbook(BytesIO(xlsx.content), data_only=True).active
+        values = list(sheet.values)
+        self.assertEqual(values[4][1], "GL-DOC-CURRENT")
+        self.assertEqual(values[-1][5], "TOTAL")
+        self.assertEqual(values[-1][6], 80)
+        self.assertEqual(values[-1][7], 80)
+        self.assertNotIn("GL-DOC-DRAFT", str(values))
+        self.assertNotIn("GL-DOC-OUTSIDE", str(values))
+
+        pdf = self.client.get(url, {**params, "export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertGreater(len(pdf.content), 500)
+
+        invalid = self.client.get(url, {"start_date": "2026-13-01", "export_format": "xlsx"})
+        self.assertEqual(invalid.status_code, 400)
+        reversed_dates = self.client.get(url, {"start_date": "2026-12-31", "end_date": "2026-12-01"})
+        self.assertEqual(reversed_dates.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {"export_format": "pdf"})
+        self.assertEqual(forbidden.status_code, 403)
