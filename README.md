@@ -344,3 +344,8 @@ The workspace-wide General Ledger now supports formatted Excel and printable PDF
 ### Phase 1.39 — Financial Statement Excel and PDF Export
 
 The Financial Reporting Center now exports Profit & Loss, Balance Sheet, and Cash Flow together as a formatted Excel workbook (three worksheets) or printable PDF. Downloads use the selected reporting period and reuse the existing posted-journal-only report calculations. Both dates are required; tenant membership and date validation apply. These are read-only management reports, not statutory financial statements or FBR filings. See [Financial Reporting Center](docs/financial-reporting-center.md#financial-statement-downloads--phase-139).
+
+
+### Phase 1.40 — Comparative Profit & Loss
+
+Added current-versus-previous equal-length period comparison to the Financial Reporting Center. Displays income, expenses, net profit, and account-level variance amounts and percentages. Only posted entries are included; percentage variance is null where the previous-period amount is zero. The API requires a valid start/end date range and is tenant-scoped and read-only. See [Financial Reporting Center](docs/financial-reporting-center.md#comparative-profit--loss--phase-140).
