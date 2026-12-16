@@ -144,3 +144,16 @@ The workspace-wide General Ledger supports formatted Excel and printable PDF exp
 | GET | `general-ledger/document-export/?export_format=pdf` | Download a printable landscape PDF |
 
 Both formats use the selected posting-date range, include posted journal lines across all tenant accounts, and show debit and credit totals. Draft journals are excluded. The endpoint validates active tenant membership and date ranges; spreadsheet text cells are protected against formula injection. The dashboard exposes both downloads after loading the General Ledger. This is a read-only management report, not a statutory filing.
+
+
+
+## Phase 1.39 — Financial Statement Excel and PDF Export
+
+The Financial Reporting Center can export Profit & Loss, Balance Sheet, and Cash Flow together as a formatted Excel workbook or printable landscape PDF:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `reports/document-export/?export_format=xlsx&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Download a workbook with separate Profit and Loss, Balance Sheet, and Cash Flow sheets |
+| GET | `reports/document-export/?export_format=pdf&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Download a combined printable financial statement report |
+
+Both dates are required and validated. The export reuses the existing tenant-scoped report calculations and includes posted journal entries only. The dashboard enables Excel/PDF downloads after all three reports have loaded. These are read-only management reports, not statutory financial statements or FBR filings. Cash-flow classification limitations continue to apply.
