@@ -192,7 +192,7 @@ footer span { text-align: right; }
 
 /* Phase 1.33 — account ledger viewer */
 .account-ledger-panel { overflow: hidden; }
-.ledger-toolbar { display: flex; justify-content: flex-end; margin: 12px 0; }
+.ledger-toolbar { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .ledger-filter {
   display: grid;
   grid-template-columns: minmax(220px, 1.6fr) minmax(140px, 1fr) minmax(140px, 1fr) auto;
