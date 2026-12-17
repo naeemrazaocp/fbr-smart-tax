@@ -77,6 +77,30 @@ class AccountingApiTests(TestCase):
         forbidden = self.client.get(url, {'start_date': '2026-12-10', 'end_date': '2026-12-31'})
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_trial_balance_movement_export_xlsx_pdf_and_validation(self):
+        opening = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="TBME-OPEN", entry_date=date(2026, 12, 5), narration="Opening", created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=opening, account=self.cash, debit=Decimal("125.00"))
+        JournalLine.objects.create(entry=opening, account=self.capital, credit=Decimal("125.00"))
+        movement = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="TBME-MOVE", entry_date=date(2026, 12, 15), narration="Movement", created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=movement, account=self.cash, debit=Decimal("25.00"))
+        JournalLine.objects.create(entry=movement, account=self.capital, credit=Decimal("25.00"))
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/trial-balance-movement/export/"
+        params = {"start_date": "2026-12-10", "end_date": "2026-12-31"}
+        excel = self.client.get(url, {**params, "export_format": "xlsx"})
+        self.assertEqual(excel.status_code, 200)
+        self.assertIn("trial-balance-movement.xlsx", excel["Content-Disposition"])
+        self.assertEqual(excel["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        pdf = self.client.get(url, {**params, "export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        missing = self.client.get(url, {"start_date": "2026-12-10"})
+        self.assertEqual(missing.status_code, 400)
+        invalid = self.client.get(url, {"start_date": "2026-12-31", "end_date": "2026-12-10"})
+        self.assertEqual(invalid.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, params)
+        self.assertEqual(forbidden.status_code, 403)
+
     def test_trial_balance_rejects_invalid_date_format(self):
         response = self.client.get(
             f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/",
