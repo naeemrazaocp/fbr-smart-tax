@@ -180,3 +180,7 @@ Only posted journal entries from the active tenant are included. A zero prior-ye
 ## Phase 1.42 — Comparative Cash Flow
 
 `GET reports/comparative-cash-flow/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` compares cash-flow metrics for the selected date range with the immediately preceding equal-length calendar period. It returns opening and closing cash/bank, operating, investing, financing, unclassified and net cash movement, with current/previous amounts and variances. Only posted journals are included. The same active cash/bank account selection and counterpart cash-flow category rules as the Cash Flow Statement are applied. A zero previous-period amount yields a null percentage variance. The report is tenant-scoped and read-only; it is not a full IAS 7 indirect-method statement or statutory filing.
+
+## Phase 1.43 — Trial Balance Movement
+
+`GET reports/trial-balance-movement/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` returns each active account's opening debit/credit balance, period debit/credit movement, and closing debit/credit balance. Opening is derived from posted entries before the period start; period movement uses posted entries within the inclusive range; closing equals opening plus period debits less period credits. Totals and balance checks are returned for all three stages. The endpoint is tenant-scoped, read-only, and requires both dates.
