@@ -1230,7 +1230,10 @@ class ComparativeFinancialReportsExportView(APIView):
                      Paragraph(f"{start_raw} to {end_raw}", styles["Normal"]), Spacer(1, 12)]
             for name, rows in [("Profit and Loss", pnl_rows), ("Balance Sheet", balance_rows), ("Cash Flow", cash_rows)]:
                 data = [[Paragraph(escape(value), styles["BodyText"]) for value in columns]]
-                data.extend([[str(row[0]), *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in row[1:]]] for row in rows)
+                data.extend([
+                    [str(row[0]), *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in row[1:]]]
+                    for row in rows
+                ])
                 table = Table(data, repeatRows=1)
                 table.setStyle(TableStyle([
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
