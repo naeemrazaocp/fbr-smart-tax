@@ -31,6 +31,7 @@ urlpatterns = [
     path("reports/comparative-profit-and-loss/", ComparativeProfitAndLossView.as_view(), name="comparative-profit-and-loss"),
     path("reports/comparative-balance-sheet/", ComparativeBalanceSheetView.as_view(), name="comparative-balance-sheet"),
     path("reports/comparative-cash-flow/", ComparativeCashFlowView.as_view(), name="comparative-cash-flow"),
+    path("reports/comparative-trial-balance/", ComparativeTrialBalanceView.as_view(), name="comparative-trial-balance"),
     path("reports/trial-balance-movement/", TrialBalanceMovementView.as_view(), name="trial-balance-movement"),
     path("reports/balance-sheet/", BalanceSheetView.as_view(), name="balance-sheet"),
     path("reports/cash-flow/", CashFlowStatementView.as_view(), name="cash-flow-statement"),
