@@ -164,3 +164,22 @@ The Financial Reporting Center provides **Load all comparative financial reports
 ## Complete comparative accounting export pack — Phase 1.49
 
 The combined Comparative Financial Reports export includes a fourth **Trial Balance** section. It compares cumulative account balances at the selected end date with balances at the day before the selected start date. The Excel workbook contains a dedicated Trial Balance sheet with account-level current and previous signed balances, variance, and variance percentage, plus current and previous debit/credit totals. The combined PDF includes the same account-level comparison. A zero previous balance has no meaningful percentage variance and is displayed as N/A.
+
+
+## Financial KPI ratios — Phase 1.50
+
+The Financial Reporting API provides a tenant-scoped, read-only financial KPI ratios endpoint for a required start and end date:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/financial-kpi-ratios/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+The response includes period income, expenses and net profit; opening and closing total assets; closing liabilities and equity including current/accumulated earnings; and these indicators:
+
+- Net profit margin = net profit / total income × 100.
+- Expense-to-income = total expenses / total income × 100.
+- Liabilities-to-assets = closing total liabilities / closing total assets × 100.
+- Equity-to-assets = closing equity including current/accumulated earnings / closing total assets × 100.
+- Return on average assets = period net profit / average opening and closing total assets × 100.
+
+All calculations use posted journal entries for the active tenant. The API returns the numerator, denominator, formula and percentage for each metric. A percentage is null when its denominator is zero; it does not substitute zero or an arbitrary value. Opening assets are measured on the day before the selected start date.
+
+These are general management indicators, not a substitute for reviewed financial statements. The current chart of accounts does not distinguish current from non-current assets or liabilities, so this endpoint deliberately does not claim to calculate current ratio, quick ratio or working capital. It does not infer statutory classifications or submit tax returns.
