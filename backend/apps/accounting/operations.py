@@ -1124,11 +1124,11 @@ class ComparativeTrialBalanceExportView(APIView):
 
 
 class ComparativeFinancialReportsExportView(APIView):
-    """Export comparative Profit & Loss, Balance Sheet and Cash Flow together."""
+    """Export comparative Profit & Loss, Balance Sheet, Cash Flow and Trial Balance together."""
     permission_classes = [IsActiveAccountingMember]
 
     def get(self, request, tenant_id):
-        from .reports import ComparativeProfitAndLossView, ComparativeBalanceSheetView, ComparativeCashFlowView
+        from .reports import ComparativeProfitAndLossView, ComparativeBalanceSheetView, ComparativeCashFlowView, ComparativeTrialBalanceView
 
         start_raw = request.query_params.get("start_date", "").strip()
         end_raw = request.query_params.get("end_date", "").strip()
@@ -1158,6 +1158,7 @@ class ComparativeFinancialReportsExportView(APIView):
         pnl = get_report(ComparativeProfitAndLossView, {"start_date": start_raw, "end_date": end_raw})
         balance = get_report(ComparativeBalanceSheetView, {"as_of_date": end_raw})
         cash = get_report(ComparativeCashFlowView, {"start_date": start_raw, "end_date": end_raw})
+        trial_balance = get_report(ComparativeTrialBalanceView, {"start_date": start_raw, "end_date": end_raw})
         fmt = request.query_params.get("export_format", "xlsx").lower()
 
         def metric_rows(metrics):
@@ -1184,6 +1185,16 @@ class ComparativeFinancialReportsExportView(APIView):
             "closing_cash_and_bank": "Closing Cash & Bank",
         }
         cash_rows = metric_rows([(cash_labels[key], value) for key, value in cash["metrics"].items()])
+        trial_balance_rows = [[f'{row["code"]} - {row["name"]} ({row["category"]})',
+                               Decimal(row["current"]), Decimal(row["previous"]), Decimal(row["variance"]),
+                               row["variance_percent"] if row["variance_percent"] is not None else "N/A"]
+                              for row in trial_balance["accounts"]]
+        trial_balance_rows.extend([
+            ["Total Debits", Decimal(trial_balance["current_totals"]["debit"]),
+             Decimal(trial_balance["previous_totals"]["debit"]), "N/A", "N/A"],
+            ["Total Credits", Decimal(trial_balance["current_totals"]["credit"]),
+             Decimal(trial_balance["previous_totals"]["credit"]), "N/A", "N/A"],
+        ])
         columns = ["Report Line", "Current", "Previous", "Variance", "Variance %"]
 
         if fmt == "xlsx":
@@ -1195,6 +1206,7 @@ class ComparativeFinancialReportsExportView(APIView):
                 ("Profit and Loss", pnl_rows, f'{pnl["current_period"]["start_date"]} to {pnl["current_period"]["end_date"]} vs {pnl["previous_period"]["start_date"]} to {pnl["previous_period"]["end_date"]}'),
                 ("Balance Sheet", balance_rows, f'{balance["current_as_of_date"]} vs {balance["previous_as_of_date"]}'),
                 ("Cash Flow", cash_rows, f'{cash["current_period"]["start_date"]} to {cash["current_period"]["end_date"]} vs {cash["previous_period"]["start_date"]} to {cash["previous_period"]["end_date"]}'),
+                ("Trial Balance", trial_balance_rows, f'{trial_balance["current_as_of_date"]} vs {trial_balance["previous_as_of_date"]}'),
             ]):
                 sheet = workbook.active if index == 0 else workbook.create_sheet()
                 sheet.title = name
@@ -1228,7 +1240,7 @@ class ComparativeFinancialReportsExportView(APIView):
             styles = getSampleStyleSheet()
             story = [Paragraph("Comparative Financial Reports", styles["Title"]),
                      Paragraph(f"{start_raw} to {end_raw}", styles["Normal"]), Spacer(1, 12)]
-            for name, rows in [("Profit and Loss", pnl_rows), ("Balance Sheet", balance_rows), ("Cash Flow", cash_rows)]:
+            for name, rows in [("Profit and Loss", pnl_rows), ("Balance Sheet", balance_rows), ("Cash Flow", cash_rows), ("Trial Balance", trial_balance_rows)]:
                 data = [[Paragraph(escape(value), styles["BodyText"]) for value in columns]]
                 data.extend([
                     [str(row[0]), *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in row[1:]]]
