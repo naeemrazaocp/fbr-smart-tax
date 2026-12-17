@@ -1033,3 +1033,89 @@ class FinancialStatementsDocumentExportView(APIView):
             return response
 
         raise ValidationError("format must be xlsx or pdf.")
+
+
+class ComparativeTrialBalanceExportView(APIView):
+    """Export current and previous cumulative Trial Balance balances."""
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        from .reports import ComparativeTrialBalanceView
+
+        view = ComparativeTrialBalanceView()
+        view.kwargs = {"tenant_id": tenant_id}
+        report = view.get(request, tenant_id).data
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+        headers = ["Account Code", "Account Name", "Category", "Previous Balance", "Current Balance", "Variance", "Variance %"]
+        rows = [
+            [row["code"], row["name"], row["category"],
+             Decimal(row["previous"]), Decimal(row["current"]), Decimal(row["variance"]),
+             row["variance_percent"] if row["variance_percent"] is not None else "N/A"]
+            for row in report["accounts"]
+        ]
+        totals = [
+            "TOTAL", "", "",
+            Decimal(report["previous_totals"]["debit"]) - Decimal(report["previous_totals"]["credit"]),
+            Decimal(report["current_totals"]["debit"]) - Decimal(report["current_totals"]["credit"]),
+            (Decimal(report["current_totals"]["debit"]) - Decimal(report["current_totals"]["credit"])) -
+            (Decimal(report["previous_totals"]["debit"]) - Decimal(report["previous_totals"]["credit"])),
+            "N/A",
+        ]
+
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Comparative TB"
+            sheet.append(["Comparative Trial Balance", f'{report["previous_as_of_date"]} vs {report["current_as_of_date"]}'])
+            sheet.append(headers)
+            for row in rows:
+                sheet.append([*row[:3], *[float(v) if isinstance(v, Decimal) else v for v in row[3:]]])
+            sheet.append([*totals[:3], *[float(v) if isinstance(v, Decimal) else v for v in totals[3:]]])
+            sheet.freeze_panes = "A3"
+            for cell in sheet[2]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="183153")
+            for cell in sheet[sheet.max_row]:
+                cell.font = Font(bold=True)
+            for row in sheet.iter_rows(min_row=3, min_col=4, max_col=6):
+                for cell in row:
+                    cell.number_format = '#,##0.00;[Red](#,##0.00)'
+            for column in sheet.columns:
+                letter = get_column_letter(column[0].column)
+                sheet.column_dimensions[letter].width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 42)
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="comparative-trial-balance.xlsx"'
+            return response
+
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A3, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
+            output = BytesIO()
+            data = [[Paragraph(escape(value), getSampleStyleSheet()["BodyText"]) for value in headers]]
+            data.extend([[str(row[0]), str(row[1]), str(row[2]),
+                          *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in row[3:]]] for row in rows)
+            data.append([str(totals[0]), "", "", *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in totals[3:]]])
+            doc = SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=18, rightMargin=18)
+            table = Table(data, repeatRows=1)
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ]))
+            title = f'Comparative Trial Balance: {report["previous_as_of_date"]} vs {report["current_as_of_date"]}'
+            doc.build([Paragraph(escape(title), getSampleStyleSheet()["Title"]), Spacer(1, 10), table])
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="comparative-trial-balance.pdf"'
+            return response
+
+        raise ValidationError("export_format must be xlsx or pdf.")
