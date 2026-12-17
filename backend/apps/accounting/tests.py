@@ -87,6 +87,11 @@ class AccountingApiTests(TestCase):
         excel = self.client.get(url, {**params, "export_format": "xlsx"})
         self.assertEqual(excel.status_code, 200, getattr(excel, "data", None))
         self.assertIn("comparative-financial-reports.xlsx", excel["Content-Disposition"])
+        from io import BytesIO
+        from openpyxl import load_workbook
+        workbook = load_workbook(BytesIO(excel.content), data_only=True)
+        self.assertEqual(workbook.sheetnames, ["Profit and Loss", "Balance Sheet", "Cash Flow", "Trial Balance"])
+        self.assertEqual(workbook["Trial Balance"]["A1"].value, "Comparative Trial Balance")
         self.assertEqual(excel["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         pdf = self.client.get(url, {**params, "export_format": "pdf"})
         self.assertEqual(pdf.status_code, 200)
