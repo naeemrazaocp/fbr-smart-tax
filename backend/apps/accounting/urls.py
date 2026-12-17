@@ -1,5 +1,5 @@
 from django.urls import path
-from .reports import TrialBalanceMovementView, ComparativeCashFlowView, ComparativeBalanceSheetView, ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
+from .reports import ComparativeTrialBalanceView, TrialBalanceMovementView, ComparativeCashFlowView, ComparativeBalanceSheetView, ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
 from .operations import TrialBalanceMovementExportView, FinancialStatementsDocumentExportView, GeneralLedgerDocumentExportView, AccountLedgerDocumentExportView, AccountLedgerExportView, GeneralLedgerExportView, AccountingAuditTrailExportView, AccountingAuditTrailView, FiscalYearCloseView, OpeningBalanceView, ReverseJournalView, TrialBalanceExportView
 from .views import (
     AccountGroupListCreateView, AccountListCreateView, AccountingPeriodListCreateView,
