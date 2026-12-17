@@ -127,3 +127,12 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/trial-balance-movement/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
 
 Use `export_format=pdf` for a landscape PDF. Both valid dates are required, and start_date cannot follow end_date. Exports are tenant-scoped, include active accounts and posted journal entries only, and do not modify accounting data. These are management reports, not statutory filings.
+
+
+## Comparative Trial Balance — Phase 1.45
+
+The Financial Reporting Center includes an account-level comparative Trial Balance. It compares cumulative posted balances as of the selected period end with cumulative balances as of the day immediately before the selected period start. Each account displays signed debit-positive / credit-negative balances, absolute variance and variance percentage. Summary debit and credit totals are shown for both dates with balance checks. Percentage variance is null when the prior balance is zero.
+
+API: `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-trial-balance/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+The endpoint requires both valid dates, is tenant-scoped and read-only, and excludes draft journals. It includes accounts with posted activity by each comparison date. This is a management comparison, not a statutory filing.
