@@ -107,3 +107,13 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-cash-flow/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Both dates are required and must form a valid, non-reversed range. Percentage variance is null when the previous-period amount is zero. This tenant-scoped, read-only management comparison is not a full IAS 7 indirect-method statement or a statutory filing.
+
+## Trial Balance Movement — Phase 1.43
+
+The Trial Balance workspace includes a read-only movement report with opening debit/credit balances, period debit/credit activity, and closing debit/credit balances for every active account. The report uses posted journal entries only and shows totals and separate balance checks for opening, period movement, and closing balances.
+
+API:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/trial-balance-movement/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Both dates are required. The opening balance includes posted entries before the selected start date; period movement includes posted entries within the inclusive selected range. Closing balance is opening balance plus period debits less period credits. This is a management report and does not change accounting records.
