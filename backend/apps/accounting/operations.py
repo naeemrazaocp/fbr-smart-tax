@@ -767,6 +767,110 @@ class TrialBalanceExportView(APIView):
         raise ValidationError("format must be xlsx or pdf.")
 
 
+class TrialBalanceMovementExportView(APIView):
+    """Export the tenant's opening, period movement and closing Trial Balance."""
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        tenant = tenant_for(tenant_id)
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+        try:
+            start_date = date.fromisoformat(start_raw) if start_raw else None
+            end_date = date.fromisoformat(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
+        if not start_date or not end_date:
+            raise ValidationError("Both start_date and end_date are required for Trial Balance Movement exports.")
+        if start_date.isoformat() != start_raw or end_date.isoformat() != end_raw:
+            raise ValidationError("Dates must use YYYY-MM-DD format.")
+        if start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
+        accounts = Account.objects.filter(tenant=tenant, is_active=True).order_by("code")
+        rows = []
+        totals = [ZERO, ZERO, ZERO, ZERO, ZERO, ZERO]
+        for account in accounts:
+            opening = JournalLine.objects.filter(
+                account=account, entry__tenant=tenant,
+                entry__status=JournalEntry.Status.POSTED,
+                entry__entry_date__lt=start_date,
+            ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
+            period = JournalLine.objects.filter(
+                account=account, entry__tenant=tenant,
+                entry__status=JournalEntry.Status.POSTED,
+                entry__entry_date__gte=start_date,
+                entry__entry_date__lte=end_date,
+            ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
+            opening_net = (opening["debit"] or ZERO) - (opening["credit"] or ZERO)
+            period_debit, period_credit = period["debit"] or ZERO, period["credit"] or ZERO
+            closing_net = opening_net + period_debit - period_credit
+            values = (
+                max(opening_net, ZERO), max(-opening_net, ZERO),
+                period_debit, period_credit,
+                max(closing_net, ZERO), max(-closing_net, ZERO),
+            )
+            totals = [total + value for total, value in zip(totals, values)]
+            rows.append((account.code, account.name, account.account_type, *values))
+
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+        headers = ["Account Code", "Account Name", "Type", "Opening Debit", "Opening Credit",
+                   "Period Debit", "Period Credit", "Closing Debit", "Closing Credit"]
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "TB Movement"
+            sheet.append(["Trial Balance Movement", f"{start_raw} to {end_raw}"])
+            sheet.append(headers)
+            for row in rows:
+                sheet.append([*row[:3], *[float(value) for value in row[3:]]])
+            sheet.append(["", "TOTAL", "", *[float(value) for value in totals]])
+            sheet.freeze_panes = "A3"
+            for cell in sheet[2]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="183153")
+            for cell in sheet[sheet.max_row]:
+                cell.font = Font(bold=True)
+            for row in sheet.iter_rows(min_row=3, min_col=4):
+                for cell in row:
+                    cell.number_format = '#,##0.00;[Red](#,##0.00)'
+            for column in sheet.columns:
+                letter = get_column_letter(column[0].column)
+                sheet.column_dimensions[letter].width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 42)
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="trial-balance-movement.xlsx"'
+            return response
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A3, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            output = BytesIO()
+            data = [[Paragraph(str(value), getSampleStyleSheet()["BodyText"]) for value in headers]]
+            data.extend([[str(row[0]), str(row[1]), str(row[2]), *[f"{value:.2f}" for value in row[3:]]] for row in rows])
+            data.append(["", "TOTAL", "", *[f"{value:.2f}" for value in totals]])
+            doc = SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=18, rightMargin=18)
+            table = Table(data, repeatRows=1)
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ]))
+            doc.build([Paragraph(f"Trial Balance Movement: {start_raw} to {end_raw}", getSampleStyleSheet()["Title"]), Spacer(1, 10), table])
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="trial-balance-movement.pdf"'
+            return response
+        raise ValidationError("export_format must be xlsx or pdf.")
+
+
 class FinancialStatementsDocumentExportView(APIView):
     permission_classes = [IsActiveAccountingMember]
 
