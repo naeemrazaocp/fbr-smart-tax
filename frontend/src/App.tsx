@@ -13,6 +13,7 @@ type MatchSuggestion = { journal_line: number; entry_number: string; entry_date:
 type ProfitLossReport = { total_income: string; total_expenses: string; net_profit: string; income: { code: string; name: string; amount: string }[]; expenses: { code: string; name: string; amount: string }[] };
 type ComparativeMetric = { current: string; previous: string; variance: string; variance_percent: string | null };
 type ComparativeProfitLoss = { current_period: { start_date: string; end_date: string }; previous_period: { start_date: string; end_date: string }; income: ComparativeMetric; expenses: ComparativeMetric; net_profit: ComparativeMetric; accounts: { account_id: number; code: string; name: string; category: string; current: string; previous: string; variance: string; variance_percent: string | null }[]; percentage_note: string };
+type TrialBalanceMovement = { start_date: string; end_date: string; accounts: { account_id: number; account_code: string; account_name: string; account_type: string; opening_debit: string; opening_credit: string; period_debit: string; period_credit: string; closing_debit: string; closing_credit: string }[]; opening_debit: string; opening_credit: string; period_debit: string; period_credit: string; closing_debit: string; closing_credit: string; opening_is_balanced: boolean; period_is_balanced: boolean; closing_is_balanced: boolean; posted_entries_only: boolean };
 type ComparativeCashFlow = { current_period: { start_date: string; end_date: string }; previous_period: { start_date: string; end_date: string }; metrics: Record<"opening_cash_and_bank" | "operating_cash_flow" | "investing_cash_flow" | "financing_cash_flow" | "unclassified_cash_flow" | "net_change_in_cash" | "closing_cash_and_bank", ComparativeMetric>; percentage_note: string; classification_note: string };
 type ComparativeBalanceSheet = { current_as_of_date: string; previous_as_of_date: string; assets: ComparativeMetric; liabilities: ComparativeMetric; equity: ComparativeMetric; accounts: { account_id: number; code: string; name: string; category: string; current: string; previous: string; variance: string; variance_percent: string | null }[]; percentage_note: string };
 type BalanceSheetReport = { total_assets: string; total_liabilities: string; total_equity: string; current_and_accumulated_earnings: string; total_liabilities_and_equity: string; is_balanced: boolean; assets: { code: string; name: string; balance: string }[]; liabilities: { code: string; name: string; balance: string }[]; equity: { code: string; name: string; balance: string }[] };
@@ -129,6 +130,8 @@ function App() {
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
+  const [trialBalanceMovement, setTrialBalanceMovement] = useState<TrialBalanceMovement | null>(null);
+  const [trialBalanceMovementBusy, setTrialBalanceMovementBusy] = useState(false);
   const [ledgerAccounts, setLedgerAccounts] = useState<LedgerAccount[]>([]);
   const [ledgerAccountId, setLedgerAccountId] = useState("");
   const [ledgerStartDate, setLedgerStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
@@ -640,6 +643,18 @@ function App() {
     finally { setAccountLedgerExportBusy(false); }
   }
 
+  async function loadTrialBalanceMovement() {
+    if (!tokens || !selected || !trialBalanceStartDate || !trialBalanceEndDate) return;
+    if (trialBalanceStartDate > trialBalanceEndDate) { setError('Trial Balance start date cannot be after the end date.'); setNotice(''); return; }
+    setTrialBalanceMovementBusy(true); setError(''); setNotice('');
+    try {
+      const params = new URLSearchParams({ start_date: trialBalanceStartDate, end_date: trialBalanceEndDate });
+      const result = await api<TrialBalanceMovement>(`/tenants/${selected.tenant.id}/accounting/reports/trial-balance-movement/?${params.toString()}`, tokens.access);
+      setTrialBalanceMovement(result);
+      setNotice('Trial Balance movement report loaded.');
+    } catch (e) { reportError(e); }
+    finally { setTrialBalanceMovementBusy(false); }
+  }
   async function exportTrialBalance(format: "xlsx" | "pdf") {
     if (!tokens || !selected) return;
     if (trialBalanceStartDate && trialBalanceEndDate && trialBalanceStartDate > trialBalanceEndDate) {
@@ -894,6 +909,8 @@ function App() {
                 <button type="button" className="button button-ghost" disabled={trialBalanceExportBusy || !selected} onClick={() => exportTrialBalance("pdf")}>Download PDF</button>
               </div>
             </div>
+            <div className="trial-balance-actions"><button type="button" className="button button-ghost" disabled={trialBalanceMovementBusy || !selected || !trialBalanceStartDate || !trialBalanceEndDate} onClick={loadTrialBalanceMovement}>{trialBalanceMovementBusy ? "Loading…" : "View opening, movement & closing balances"}</button></div>
+            {trialBalanceMovement && <div className="report-block"><h3>Trial Balance Movement <small>{trialBalanceMovement.start_date} to {trialBalanceMovement.end_date}</small></h3><div className="table-wrap"><table><thead><tr><th rowSpan={2}>Account</th><th colSpan={2}>Opening</th><th colSpan={2}>Period movement</th><th colSpan={2}>Closing</th></tr><tr><th>Debit</th><th>Credit</th><th>Debit</th><th>Credit</th><th>Debit</th><th>Credit</th></tr></thead><tbody>{trialBalanceMovement.accounts.map(row => <tr key={row.account_id}><td><strong>{row.account_code}</strong><small>{row.account_name} · {row.account_type}</small></td><td>{row.opening_debit}</td><td>{row.opening_credit}</td><td>{row.period_debit}</td><td>{row.period_credit}</td><td>{row.closing_debit}</td><td>{row.closing_credit}</td></tr>)}</tbody><tfoot><tr><th>Total</th><th>{trialBalanceMovement.opening_debit}</th><th>{trialBalanceMovement.opening_credit}</th><th>{trialBalanceMovement.period_debit}</th><th>{trialBalanceMovement.period_credit}</th><th>{trialBalanceMovement.closing_debit}</th><th>{trialBalanceMovement.closing_credit}</th></tr></tfoot></table></div><p className="muted">Opening: {trialBalanceMovement.opening_is_balanced ? "Balanced" : "Out of balance"} · Period: {trialBalanceMovement.period_is_balanced ? "Balanced" : "Out of balance"} · Closing: {trialBalanceMovement.closing_is_balanced ? "Balanced" : "Out of balance"}. Posted entries only.</p></div>}
             <p className="muted">Exports are read-only and use the active workspace. Only posted journal entries are included.</p>
           </section>
 
