@@ -262,6 +262,68 @@ class CashFlowStatementView(TenantReportView):
 
 
 
+class ComparativeCashFlowView(TenantReportView):
+    """Compare a selected cash-flow period with the preceding equal-length period."""
+
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for comparative Cash Flow.")
+        tenant = self.get_tenant()
+        from datetime import timedelta
+        period_days = (end - start).days + 1
+        previous_end = start - timedelta(days=1)
+        previous_start = previous_end - timedelta(days=period_days - 1)
+        cash_ids = list(Account.objects.filter(tenant=tenant, is_active=True, is_cash_account=True).values_list('id', flat=True))
+        if not cash_ids:
+            raise ValidationError("Mark at least one Chart of Accounts record as a cash/bank account first.")
+
+        def values_for(period_start, period_end):
+            opening_data = JournalLine.objects.filter(
+                entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+                account_id__in=cash_ids, entry__entry_date__lt=period_start,
+            ).aggregate(debit=Sum('debit'), credit=Sum('credit'))
+            opening = (opening_data['debit'] or ZERO) - (opening_data['credit'] or ZERO)
+            grouped = defaultdict(lambda: ZERO)
+            unclassified = ZERO
+            entries = JournalEntry.objects.filter(
+                tenant=tenant, status=JournalEntry.Status.POSTED,
+                entry_date__gte=period_start, entry_date__lte=period_end,
+            ).prefetch_related('lines__account')
+            for entry in entries:
+                lines = list(entry.lines.all())
+                cash_delta = sum((line.debit - line.credit for line in lines if line.account_id in cash_ids), ZERO)
+                if cash_delta == ZERO:
+                    continue
+                categories = {line.account.cash_flow_category for line in lines if line.account_id not in cash_ids and line.account.cash_flow_category}
+                if len(categories) == 1:
+                    grouped[next(iter(categories))] += cash_delta
+                else:
+                    unclassified += cash_delta
+            operating, investing, financing = grouped['operating'], grouped['investing'], grouped['financing']
+            net = operating + investing + financing + unclassified
+            return {
+                'opening_cash_and_bank': opening, 'operating_cash_flow': operating,
+                'investing_cash_flow': investing, 'financing_cash_flow': financing,
+                'unclassified_cash_flow': unclassified, 'net_change_in_cash': net,
+                'closing_cash_and_bank': opening + net,
+            }
+
+        current, previous = values_for(start, end), values_for(previous_start, previous_end)
+        def metric(now, before):
+            variance = now - before
+            percent = variance / abs(before) * Decimal('100') if before != ZERO else None
+            return {'current': f'{now:.2f}', 'previous': f'{before:.2f}', 'variance': f'{variance:.2f}', 'variance_percent': f'{percent:.2f}' if percent is not None else None}
+        labels = ('opening_cash_and_bank', 'operating_cash_flow', 'investing_cash_flow', 'financing_cash_flow', 'unclassified_cash_flow', 'net_change_in_cash', 'closing_cash_and_bank')
+        return Response({
+            'current_period': {'start_date': start.isoformat(), 'end_date': end.isoformat()},
+            'previous_period': {'start_date': previous_start.isoformat(), 'end_date': previous_end.isoformat()},
+            'metrics': {label: metric(current[label], previous[label]) for label in labels},
+            'percentage_note': 'Variance percentage is unavailable when the previous-period amount is zero.',
+            'classification_note': 'Mixed or untagged counterpart lines are reported as unclassified.',
+        })
+
+
 class ComparativeProfitAndLossView(TenantReportView):
     """Compare a selected P&L period with the immediately preceding equal-length period."""
 
