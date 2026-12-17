@@ -127,6 +127,7 @@ function App() {
   const [comparativeBalanceSheet, setComparativeBalanceSheet] = useState<ComparativeBalanceSheet | null>(null);
   const [comparativeTrialBalance, setComparativeTrialBalance] = useState<ComparativeTrialBalance | null>(null);
   const [comparativeTrialBalanceBusy, setComparativeTrialBalanceBusy] = useState(false);
+  const [comparativeTrialBalanceExportBusy, setComparativeTrialBalanceExportBusy] = useState(false);
   const [comparativeBalanceBusy, setComparativeBalanceBusy] = useState(false);
   const [comparativeCashFlow, setComparativeCashFlow] = useState<ComparativeCashFlow | null>(null);
   const [comparativeCashFlowBusy, setComparativeCashFlowBusy] = useState(false);
@@ -412,6 +413,33 @@ function App() {
       setNotice("Comparative Trial Balance loaded against the day before the selected period.");
     } catch (e) { reportError(e); }
     finally { setComparativeTrialBalanceBusy(false); }
+  }
+
+  async function exportComparativeTrialBalance(format: "xlsx" | "pdf") {
+    if (!tokens || !selected || !comparativeTrialBalance || !reportStartDate || !reportEndDate) return;
+    setComparativeTrialBalanceExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ start_date: reportStartDate, end_date: reportEndDate, export_format: format });
+    const path = `/tenants/${selected.tenant.id}/accounting/reports/comparative-trial-balance/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) throw new Error(await response.text() || `Comparative Trial Balance ${format.toUpperCase()} export failed`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `comparative-trial-balance.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Comparative Trial Balance ${format.toUpperCase()} downloaded.`);
+    } catch (e) { reportError(e); }
+    finally { setComparativeTrialBalanceExportBusy(false); }
   }
 
   async function loadComparativeCashFlow() {
@@ -888,7 +916,7 @@ function App() {
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeBalanceBusy || !selected || !reportEndDate} onClick={loadComparativeBalanceSheet}>{comparativeBalanceBusy ? "Comparing…" : "Compare Balance Sheet year over year"}</button></div>
             {comparativeBalanceSheet && <div className="report-block"><h3>Comparative Balance Sheet <small>{comparativeBalanceSheet.current_as_of_date} vs {comparativeBalanceSheet.previous_as_of_date}</small></h3><div className="table-wrap"><table><thead><tr><th>Category</th><th>Current</th><th>Previous year</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{([{label:"Assets",metric:comparativeBalanceSheet.assets},{label:"Liabilities",metric:comparativeBalanceSheet.liabilities},{label:"Equity",metric:comparativeBalanceSheet.equity}]).map(({label,metric}) => <tr key={label}><td>{label}</td><td>{metric.current}</td><td>{metric.previous}</td><td>{metric.variance}</td><td>{metric.variance_percent === null ? "—" : `${metric.variance_percent}%`}</td></tr>)}</tbody></table></div><h4>Account-level comparison</h4><div className="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Current</th><th>Previous year</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{comparativeBalanceSheet.accounts.map(row => <tr key={row.account_id}><td>{row.code} · {row.name}</td><td>{row.category}</td><td>{row.current}</td><td>{row.previous}</td><td>{row.variance}</td><td>{row.variance_percent === null ? "—" : `${row.variance_percent}%`}</td></tr>)}</tbody></table></div><p className="muted">{comparativeBalanceSheet.percentage_note} Only posted journal entries are included.</p></div>}
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeTrialBalanceBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadComparativeTrialBalance}>{comparativeTrialBalanceBusy ? "Comparing…" : "Compare Trial Balance with prior period"}</button></div>
-            {comparativeTrialBalance && <div className="report-block"><h3>Comparative Trial Balance <small>{comparativeTrialBalance.current_as_of_date} vs {comparativeTrialBalance.previous_as_of_date}</small></h3><div className="report-kpis"><div><small>Current debit / credit</small><strong>{comparativeTrialBalance.current_totals.debit} / {comparativeTrialBalance.current_totals.credit}</strong><span>{comparativeTrialBalance.current_totals.is_balanced ? "Balanced" : "Out of balance"}</span></div><div><small>Previous debit / credit</small><strong>{comparativeTrialBalance.previous_totals.debit} / {comparativeTrialBalance.previous_totals.credit}</strong><span>{comparativeTrialBalance.previous_totals.is_balanced ? "Balanced" : "Out of balance"}</span></div></div><div className="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Current balance</th><th>Previous balance</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{comparativeTrialBalance.accounts.map(row => <tr key={row.account_id}><td>{row.code} · {row.name}</td><td>{row.category}</td><td>{row.current}</td><td>{row.previous}</td><td>{row.variance}</td><td>{row.variance_percent === null ? "—" : `${row.variance_percent}%`}</td></tr>)}</tbody></table></div><p className="muted">{comparativeTrialBalance.percentage_note} Positive balances are debit-normal; negative balances are credit-normal. Posted journal entries only.</p></div>}
+            {comparativeTrialBalance && <div className="report-block"><h3>Comparative Trial Balance <small>{comparativeTrialBalance.current_as_of_date} vs {comparativeTrialBalance.previous_as_of_date}</small></h3><div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeTrialBalanceExportBusy} onClick={() => exportComparativeTrialBalance("xlsx")}>{comparativeTrialBalanceExportBusy ? "Exporting…" : "Export Excel"}</button><button type="button" className="button button-ghost" disabled={comparativeTrialBalanceExportBusy} onClick={() => exportComparativeTrialBalance("pdf")}>Export PDF</button></div><div className="report-kpis"><div><small>Current debit / credit</small><strong>{comparativeTrialBalance.current_totals.debit} / {comparativeTrialBalance.current_totals.credit}</strong><span>{comparativeTrialBalance.current_totals.is_balanced ? "Balanced" : "Out of balance"}</span></div><div><small>Previous debit / credit</small><strong>{comparativeTrialBalance.previous_totals.debit} / {comparativeTrialBalance.previous_totals.credit}</strong><span>{comparativeTrialBalance.previous_totals.is_balanced ? "Balanced" : "Out of balance"}</span></div></div><div className="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Current balance</th><th>Previous balance</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{comparativeTrialBalance.accounts.map(row => <tr key={row.account_id}><td>{row.code} · {row.name}</td><td>{row.category}</td><td>{row.current}</td><td>{row.previous}</td><td>{row.variance}</td><td>{row.variance_percent === null ? "—" : `${row.variance_percent}%`}</td></tr>)}</tbody></table></div><p className="muted">{comparativeTrialBalance.percentage_note} Positive balances are debit-normal; negative balances are credit-normal. Posted journal entries only.</p></div>}
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeCashFlowBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadComparativeCashFlow}>{comparativeCashFlowBusy ? "Comparing…" : "Compare Cash Flow with previous period"}</button></div>
             {comparativeCashFlow && <div className="report-block"><h3>Comparative Cash Flow <small>{comparativeCashFlow.current_period.start_date} to {comparativeCashFlow.current_period.end_date} vs {comparativeCashFlow.previous_period.start_date} to {comparativeCashFlow.previous_period.end_date}</small></h3><div className="table-wrap"><table><thead><tr><th>Metric</th><th>Current</th><th>Previous</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{([{key:"opening_cash_and_bank",label:"Opening cash and bank"},{key:"operating_cash_flow",label:"Operating cash flow"},{key:"investing_cash_flow",label:"Investing cash flow"},{key:"financing_cash_flow",label:"Financing cash flow"},{key:"unclassified_cash_flow",label:"Unclassified cash flow"},{key:"net_change_in_cash",label:"Net change in cash"},{key:"closing_cash_and_bank",label:"Closing cash and bank"}] as const).map(({key,label}) => { const metric = comparativeCashFlow.metrics[key]; return <tr key={key}><td>{label}</td><td>{metric.current}</td><td>{metric.previous}</td><td>{metric.variance}</td><td>{metric.variance_percent === null ? "—" : `${metric.variance_percent}%`}</td></tr>; })}</tbody></table></div><p className="muted">{comparativeCashFlow.percentage_note} {comparativeCashFlow.classification_note} Only posted journal entries are included.</p></div>}
             {!profitLossReport && !balanceSheetReport && !cashFlowReport ? <p className="empty-state">Choose a reporting period and generate the Profit & Loss, Balance Sheet, and Cash Flow reports. Reports include posted journal entries only.</p> : <>
