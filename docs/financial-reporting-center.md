@@ -149,7 +149,7 @@ Use `export_format=pdf` for PDF. Access is tenant-scoped and requires active mem
 
 ## Comparative financial reports export — Phase 1.47
 
-The Comparative Financial Reports export creates one Excel workbook with separate Profit and Loss, Balance Sheet, and Cash Flow sheets, or one combined PDF. It compares P&L and Cash Flow over the selected date range against the immediately preceding equal-length period, and compares Balance Sheet balances at the selected end date against the same calendar date one year earlier. All figures are based on posted journal entries and are tenant-scoped.
+The Comparative Financial Reports export creates one Excel workbook with separate Profit and Loss, Balance Sheet, Cash Flow, and Trial Balance sheets, or one combined PDF with all four sections. It compares P&L and Cash Flow over the selected date range against the immediately preceding equal-length period, and compares Balance Sheet balances at the selected end date against the same calendar date one year earlier. All figures are based on posted journal entries and are tenant-scoped.
 
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-financial-reports/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
 
@@ -159,3 +159,8 @@ Use `export_format=pdf` for the combined PDF. Both dates are required and must b
 ## One-click comparative financial dashboard — Phase 1.48
 
 The Financial Reporting Center provides **Load all comparative financial reports** to retrieve Comparative Profit & Loss, Comparative Balance Sheet, and Comparative Cash Flow together for the selected date range. The three requests run concurrently and the dashboard updates the comparison panels only after all three succeed. P&L and Cash Flow compare the selected range with the immediately preceding equal-length period; Balance Sheet compares the selected end date with the same calendar date one year earlier. The action is read-only and uses the existing tenant-scoped report APIs. Comparative Trial Balance remains available as a separate report.
+
+
+## Complete comparative accounting export pack — Phase 1.49
+
+The combined Comparative Financial Reports export includes a fourth **Trial Balance** section. It compares cumulative account balances at the selected end date with balances at the day before the selected start date. The Excel workbook contains a dedicated Trial Balance sheet with account-level current and previous signed balances, variance, and variance percentage, plus current and previous debit/credit totals. The combined PDF includes the same account-level comparison. A zero previous balance has no meaningful percentage variance and is displayed as N/A.
