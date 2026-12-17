@@ -132,6 +132,7 @@ function App() {
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
   const [trialBalanceMovement, setTrialBalanceMovement] = useState<TrialBalanceMovement | null>(null);
   const [trialBalanceMovementBusy, setTrialBalanceMovementBusy] = useState(false);
+  const [trialBalanceMovementExportBusy, setTrialBalanceMovementExportBusy] = useState(false);
   const [ledgerAccounts, setLedgerAccounts] = useState<LedgerAccount[]>([]);
   const [ledgerAccountId, setLedgerAccountId] = useState("");
   const [ledgerStartDate, setLedgerStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
@@ -655,6 +656,38 @@ function App() {
     } catch (e) { reportError(e); }
     finally { setTrialBalanceMovementBusy(false); }
   }
+  async function exportTrialBalanceMovement(format: "xlsx" | "pdf") {
+    if (!tokens || !selected || !trialBalanceStartDate || !trialBalanceEndDate) return;
+    if (trialBalanceStartDate > trialBalanceEndDate) {
+      setError("Trial Balance start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setTrialBalanceMovementExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ start_date: trialBalanceStartDate, end_date: trialBalanceEndDate, export_format: format });
+    const path = `/tenants/${selected.tenant.id}/accounting/reports/trial-balance-movement/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) throw new Error(await response.text() || `Trial Balance Movement ${format.toUpperCase()} export failed`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `trial-balance-movement.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Trial Balance Movement ${format.toUpperCase()} downloaded.`);
+    } catch (e) { reportError(e); }
+    finally { setTrialBalanceMovementExportBusy(false); }
+  }
+
   async function exportTrialBalance(format: "xlsx" | "pdf") {
     if (!tokens || !selected) return;
     if (trialBalanceStartDate && trialBalanceEndDate && trialBalanceStartDate > trialBalanceEndDate) {
@@ -910,6 +943,7 @@ function App() {
               </div>
             </div>
             <div className="trial-balance-actions"><button type="button" className="button button-ghost" disabled={trialBalanceMovementBusy || !selected || !trialBalanceStartDate || !trialBalanceEndDate} onClick={loadTrialBalanceMovement}>{trialBalanceMovementBusy ? "Loading…" : "View opening, movement & closing balances"}</button></div>
+            <div className="trial-balance-actions"><button type="button" className="button button-primary" disabled={trialBalanceMovementExportBusy || !selected || !trialBalanceStartDate || !trialBalanceEndDate} onClick={() => exportTrialBalanceMovement("xlsx")}>{trialBalanceMovementExportBusy ? "Preparing…" : "Export Movement Excel"}</button><button type="button" className="button button-ghost" disabled={trialBalanceMovementExportBusy || !selected || !trialBalanceStartDate || !trialBalanceEndDate} onClick={() => exportTrialBalanceMovement("pdf")}>Export Movement PDF</button></div>
             {trialBalanceMovement && <div className="report-block"><h3>Trial Balance Movement <small>{trialBalanceMovement.start_date} to {trialBalanceMovement.end_date}</small></h3><div className="table-wrap"><table><thead><tr><th rowSpan={2}>Account</th><th colSpan={2}>Opening</th><th colSpan={2}>Period movement</th><th colSpan={2}>Closing</th></tr><tr><th>Debit</th><th>Credit</th><th>Debit</th><th>Credit</th><th>Debit</th><th>Credit</th></tr></thead><tbody>{trialBalanceMovement.accounts.map(row => <tr key={row.account_id}><td><strong>{row.account_code}</strong><small>{row.account_name} · {row.account_type}</small></td><td>{row.opening_debit}</td><td>{row.opening_credit}</td><td>{row.period_debit}</td><td>{row.period_credit}</td><td>{row.closing_debit}</td><td>{row.closing_credit}</td></tr>)}</tbody><tfoot><tr><th>Total</th><th>{trialBalanceMovement.opening_debit}</th><th>{trialBalanceMovement.opening_credit}</th><th>{trialBalanceMovement.period_debit}</th><th>{trialBalanceMovement.period_credit}</th><th>{trialBalanceMovement.closing_debit}</th><th>{trialBalanceMovement.closing_credit}</th></tr></tfoot></table></div><p className="muted">Opening: {trialBalanceMovement.opening_is_balanced ? "Balanced" : "Out of balance"} · Period: {trialBalanceMovement.period_is_balanced ? "Balanced" : "Out of balance"} · Closing: {trialBalanceMovement.closing_is_balanced ? "Balanced" : "Out of balance"}. Posted entries only.</p></div>}
             <p className="muted">Exports are read-only and use the active workspace. Only posted journal entries are included.</p>
           </section>
