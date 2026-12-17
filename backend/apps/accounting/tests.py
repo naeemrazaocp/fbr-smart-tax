@@ -48,6 +48,35 @@ class AccountingApiTests(TestCase):
         response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/")
         self.assertEqual(response.status_code, 403)
 
+    def test_trial_balance_movement_reports_opening_period_and_closing_balances(self):
+        opening = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number='TBM-OPEN', entry_date=date(2026, 12, 5), narration='Opening', created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=opening, account=self.cash, debit=Decimal('100.00'))
+        JournalLine.objects.create(entry=opening, account=self.capital, credit=Decimal('100.00'))
+        movement = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number='TBM-MOVE', entry_date=date(2026, 12, 15), narration='Period movement', created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=movement, account=self.cash, debit=Decimal('50.00'))
+        JournalLine.objects.create(entry=movement, account=self.capital, credit=Decimal('50.00'))
+        draft = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number='TBM-DRAFT', entry_date=date(2026, 12, 16), narration='Draft excluded', created_by=self.user)
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal('900.00'))
+        url = f'/api/v1/tenants/{self.tenant.id}/accounting/reports/trial-balance-movement/'
+        response = self.client.get(url, {'start_date': '2026-12-10', 'end_date': '2026-12-31'})
+        self.assertEqual(response.status_code, 200, response.data)
+        cash = next(row for row in response.data['accounts'] if row['account_id'] == self.cash.id)
+        capital = next(row for row in response.data['accounts'] if row['account_id'] == self.capital.id)
+        self.assertEqual(cash['opening_debit'], '100.00')
+        self.assertEqual(cash['period_debit'], '50.00')
+        self.assertEqual(cash['closing_debit'], '150.00')
+        self.assertEqual(capital['opening_credit'], '100.00')
+        self.assertEqual(capital['period_credit'], '50.00')
+        self.assertEqual(capital['closing_credit'], '150.00')
+        self.assertTrue(response.data['opening_is_balanced'])
+        self.assertTrue(response.data['period_is_balanced'])
+        self.assertTrue(response.data['closing_is_balanced'])
+        invalid = self.client.get(url, {'start_date': '2026-12-10'})
+        self.assertEqual(invalid.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {'start_date': '2026-12-10', 'end_date': '2026-12-31'})
+        self.assertEqual(forbidden.status_code, 403)
+
     def test_trial_balance_rejects_invalid_date_format(self):
         response = self.client.get(
             f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/",
