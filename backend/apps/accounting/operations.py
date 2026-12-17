@@ -1100,8 +1100,10 @@ class ComparativeTrialBalanceExportView(APIView):
             from xml.sax.saxutils import escape
             output = BytesIO()
             data = [[Paragraph(escape(value), getSampleStyleSheet()["BodyText"]) for value in headers]]
-            data.extend([[str(row[0]), str(row[1]), str(row[2]),
-                          *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in row[3:]]] for row in rows)
+            data.extend([
+                [str(row[0]), str(row[1]), str(row[2]), *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in row[3:]]]
+                for row in rows
+            ])
             data.append([str(totals[0]), "", "", *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in totals[3:]]])
             doc = SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=18, rightMargin=18)
             table = Table(data, repeatRows=1)
