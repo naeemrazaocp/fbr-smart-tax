@@ -298,6 +298,59 @@ class TrialBalanceMovementView(TenantReportView):
         })
 
 
+class ComparativeTrialBalanceView(TenantReportView):
+    """Compare cumulative trial-balance balances at the selected period end and prior day."""
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for comparative Trial Balance.")
+        if start > end:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+        from datetime import timedelta
+        tenant = self.get_tenant()
+        previous_date = start - timedelta(days=1)
+
+        def balances(as_of):
+            result = {}
+            for item in account_totals(tenant, end=as_of):
+                debit = item["debit_total"] or ZERO
+                credit = item["credit_total"] or ZERO
+                result[item["account_id"]] = {
+                    "account_id": item["account_id"], "code": item["account__code"],
+                    "name": item["account__name"], "category": item["account__account_type"],
+                    "balance": debit - credit,
+                }
+            return result
+
+        current, previous = balances(end), balances(previous_date)
+        def metric(now, before):
+            variance = now - before
+            percent = variance / abs(before) * Decimal("100") if before != ZERO else None
+            return {"current": f"{now:.2f}", "previous": f"{before:.2f}",
+                    "variance": f"{variance:.2f}",
+                    "variance_percent": f"{percent:.2f}" if percent is not None else None}
+        accounts = []
+        for account_id in sorted(set(current) | set(previous), key=lambda key: (current.get(key) or previous[key])["code"]):
+            row = current.get(account_id) or previous[account_id]
+            now = current.get(account_id, {}).get("balance", ZERO)
+            before = previous.get(account_id, {}).get("balance", ZERO)
+            accounts.append({"account_id": account_id, "code": row["code"], "name": row["name"],
+                             "category": row["category"], **metric(now, before)})
+        def totals(data):
+            debit = sum((max(row["balance"], ZERO) for row in data.values()), ZERO)
+            credit = sum((max(-row["balance"], ZERO) for row in data.values()), ZERO)
+            return {"debit": f"{debit:.2f}", "credit": f"{credit:.2f}", "is_balanced": debit == credit}
+        return Response({
+            "current_period": {"start_date": start.isoformat(), "end_date": end.isoformat()},
+            "current_as_of_date": end.isoformat(), "previous_as_of_date": previous_date.isoformat(),
+            "previous_period": {"start_date": previous_date.isoformat(), "end_date": previous_date.isoformat()},
+            "current_totals": totals(current), "previous_totals": totals(previous),
+            "accounts": accounts,
+            "percentage_note": "Variance percentage is unavailable when the previous-period balance is zero.",
+            "posted_entries_only": True,
+        })
+
+
 class ComparativeCashFlowView(TenantReportView):
     """Compare a selected cash-flow period with the preceding equal-length period."""
 
