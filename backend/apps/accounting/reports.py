@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Sum
@@ -438,7 +438,7 @@ class FinancialKpiRatiosView(TenantReportView):
                 ) else (debit - credit)
             return total
 
-        assets_opening = balance_at(AccountGroup.AccountType.ASSET, start - __import__("datetime").timedelta(days=1))
+        assets_opening = balance_at(AccountGroup.AccountType.ASSET, start - timedelta(days=1))
         assets_closing = balance_at(AccountGroup.AccountType.ASSET, end)
         liabilities = balance_at(AccountGroup.AccountType.LIABILITY, end)
         equity = balance_at(AccountGroup.AccountType.EQUITY, end)
