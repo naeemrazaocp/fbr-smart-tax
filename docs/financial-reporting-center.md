@@ -145,3 +145,12 @@ After loading Comparative Trial Balance for a selected date range, use **Export 
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-trial-balance/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
 
 Use `export_format=pdf` for PDF. Access is tenant-scoped and requires active membership. The export is read-only; it does not alter accounting records. A zero prior balance has no meaningful percentage variance and is shown as N/A.
+
+
+## Comparative financial reports export — Phase 1.47
+
+The Comparative Financial Reports export creates one Excel workbook with separate Profit and Loss, Balance Sheet, and Cash Flow sheets, or one combined PDF. It compares P&L and Cash Flow over the selected date range against the immediately preceding equal-length period, and compares Balance Sheet balances at the selected end date against the same calendar date one year earlier. All figures are based on posted journal entries and are tenant-scoped.
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-financial-reports/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
+
+Use `export_format=pdf` for the combined PDF. Both dates are required and must be valid; start date cannot be after end date. The export is read-only and does not submit statutory tax returns or certify regulatory compliance.
