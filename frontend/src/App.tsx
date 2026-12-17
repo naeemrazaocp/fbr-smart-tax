@@ -131,6 +131,7 @@ function App() {
   const [comparativeBalanceBusy, setComparativeBalanceBusy] = useState(false);
   const [comparativeCashFlow, setComparativeCashFlow] = useState<ComparativeCashFlow | null>(null);
   const [comparativeCashFlowBusy, setComparativeCashFlowBusy] = useState(false);
+  const [comparativeReportsBusy, setComparativeReportsBusy] = useState(false);
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
@@ -483,6 +484,29 @@ function App() {
     } catch (e) { reportError(e); }
     finally { setComparativeCashFlowBusy(false); }
   }
+  async function loadAllComparativeFinancialReports() {
+    if (!tokens || !selected || !reportStartDate || !reportEndDate) return;
+    if (reportStartDate > reportEndDate) {
+      setError("Report start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setComparativeReportsBusy(true); setError(""); setNotice("");
+    const base = `/tenants/${selected.tenant.id}/accounting/reports`;
+    try {
+      const [profitLoss, balanceSheet, cashFlow] = await Promise.all([
+        api<ComparativeProfitLoss>(`${base}/comparative-profit-and-loss/?start_date=${reportStartDate}&end_date=${reportEndDate}`, tokens.access),
+        api<ComparativeBalanceSheet>(`${base}/comparative-balance-sheet/?as_of_date=${reportEndDate}`, tokens.access),
+        api<ComparativeCashFlow>(`${base}/comparative-cash-flow/?start_date=${reportStartDate}&end_date=${reportEndDate}`, tokens.access),
+      ]);
+      setComparativeProfitLoss(profitLoss);
+      setComparativeBalanceSheet(balanceSheet);
+      setComparativeCashFlow(cashFlow);
+      setNotice("All comparative financial reports loaded. P&L and Cash Flow use the preceding equal-length period; Balance Sheet uses the same date one year earlier.");
+    } catch (e) { reportError(e); }
+    finally { setComparativeReportsBusy(false); }
+  }
+
   async function exportFinancialStatements(format: "xlsx" | "pdf") {
     if (!tokens || !selected || !profitLossReport || !balanceSheetReport || !cashFlowReport) return;
     if (reportStartDate > reportEndDate) {
@@ -938,6 +962,7 @@ function App() {
               <button className="button button-primary" disabled={reportsBusy || !selected}>{reportsBusy ? "Generating…" : "Generate reports"}</button>
             </form>
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("xlsx")}>{financialStatementsExportBusy ? "Preparing…" : "Export Excel"}</button><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("pdf")}>Export PDF</button></div>
+            <div className="report-export-actions"><button type="button" className="button button-primary" disabled={comparativeReportsBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadAllComparativeFinancialReports}>{comparativeReportsBusy ? "Loading comparisons…" : "Load all comparative financial reports"}</button></div>
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeBusy || !selected} onClick={loadComparativeProfitLoss}>{comparativeBusy ? "Comparing…" : "Compare with previous period"}</button></div>
             {comparativeProfitLoss && <div className="report-block"><h3>Comparative Profit &amp; Loss <small>{comparativeProfitLoss.current_period.start_date} to {comparativeProfitLoss.current_period.end_date} vs {comparativeProfitLoss.previous_period.start_date} to {comparativeProfitLoss.previous_period.end_date}</small></h3><div className="table-wrap"><table><thead><tr><th>Measure</th><th>Current</th><th>Previous</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{([{label:"Income",metric:comparativeProfitLoss.income},{label:"Expenses",metric:comparativeProfitLoss.expenses},{label:"Net profit",metric:comparativeProfitLoss.net_profit}]).map(({label,metric}) => <tr key={label}><td>{label}</td><td>{metric.current}</td><td>{metric.previous}</td><td>{metric.variance}</td><td>{metric.variance_percent === null ? "—" : `${metric.variance_percent}%`}</td></tr>)}</tbody></table></div><h4>Account-level comparison</h4><div className="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Current</th><th>Previous</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{comparativeProfitLoss.accounts.map(row => <tr key={row.account_id}><td>{row.code} · {row.name}</td><td>{row.category}</td><td>{row.current}</td><td>{row.previous}</td><td>{row.variance}</td><td>{row.variance_percent === null ? "—" : `${row.variance_percent}%`}</td></tr>)}</tbody></table></div><p className="muted">{comparativeProfitLoss.percentage_note} Only posted journal entries are included.</p></div>}
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeBalanceBusy || !selected || !reportEndDate} onClick={loadComparativeBalanceSheet}>{comparativeBalanceBusy ? "Comparing…" : "Compare Balance Sheet year over year"}</button></div>
