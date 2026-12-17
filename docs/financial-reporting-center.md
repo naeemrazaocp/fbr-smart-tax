@@ -117,3 +117,13 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/trial-balance-movement/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Both dates are required. The opening balance includes posted entries before the selected start date; period movement includes posted entries within the inclusive selected range. Closing balance is opening balance plus period debits less period credits. This is a management report and does not change accounting records.
+
+## Trial Balance Movement exports — Phase 1.44
+
+The Trial Balance Movement panel supports Excel and PDF downloads for the selected date range. The export contains account code, account name, account type, opening debit/credit, period debit/credit, closing debit/credit, and grand totals. Opening balances include posted entries before the selected start date; period movement includes posted entries within the inclusive date range. Closing balances equal opening net balance plus period debits less period credits.
+
+API:
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/trial-balance-movement/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
+
+Use `export_format=pdf` for a landscape PDF. Both valid dates are required, and start_date cannot follow end_date. Exports are tenant-scoped, include active accounts and posted journal entries only, and do not modify accounting data. These are management reports, not statutory filings.
