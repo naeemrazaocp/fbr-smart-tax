@@ -136,3 +136,12 @@ The Financial Reporting Center includes an account-level comparative Trial Balan
 API: `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-trial-balance/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 The endpoint requires both valid dates, is tenant-scoped and read-only, and excludes draft journals. It includes accounts with posted activity by each comparison date. This is a management comparison, not a statutory filing.
+
+
+## Comparative Trial Balance exports — Phase 1.46
+
+After loading Comparative Trial Balance for a selected date range, use **Export Excel** or **Export PDF** to download account-level previous balance, current balance, variance, and variance percentage. The report compares cumulative posted balances at the day before the selected period with balances at the selected period end. It includes only active accounts and posted entries, and requires both dates.
+
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-trial-balance/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
+
+Use `export_format=pdf` for PDF. Access is tenant-scoped and requires active membership. The export is read-only; it does not alter accounting records. A zero prior balance has no meaningful percentage variance and is shown as N/A.
