@@ -27,6 +27,51 @@ class AccountingApiTests(TestCase):
         self.year = FiscalYear.objects.create(tenant=self.tenant, name="FY 2026", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31))
         self.period = AccountingPeriod.objects.create(fiscal_year=self.year, name="December 2026", start_date=date(2026, 12, 1), end_date=date(2026, 12, 31))
 
+
+    def test_financial_kpi_ratios_use_posted_tenant_entries_and_guard_zero_denominators(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4000", name="Income", account_type="income")
+        income = Account.objects.create(tenant=self.tenant, group=income_group, code="4001", name="Sales", account_type="income")
+        expense_group = AccountGroup.objects.create(tenant=self.tenant, code="5000", name="Expenses", account_type="expense")
+        expense = Account.objects.create(tenant=self.tenant, group=expense_group, code="5001", name="Operating Expense", account_type="expense")
+
+        opening = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="KPI-OPEN", entry_date=date(2026, 12, 5), narration="Opening", created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=opening, account=self.cash, debit=Decimal("200.00"))
+        JournalLine.objects.create(entry=opening, account=self.capital, credit=Decimal("200.00"))
+        activity = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="KPI-ACT", entry_date=date(2026, 12, 15), narration="Period activity", created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=activity, account=self.cash, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=activity, account=income, credit=Decimal("100.00"))
+        JournalLine.objects.create(entry=activity, account=expense, debit=Decimal("50.00"))
+        JournalLine.objects.create(entry=activity, account=self.cash, credit=Decimal("50.00"))
+        draft = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="KPI-DRAFT", entry_date=date(2026, 12, 18), narration="Draft excluded", created_by=self.user)
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal("900.00"))
+        JournalLine.objects.create(entry=draft, account=income, credit=Decimal("900.00"))
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/financial-kpi-ratios/"
+        response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["totals"]["income"], "100.00")
+        self.assertEqual(response.data["totals"]["expenses"], "50.00")
+        self.assertEqual(response.data["totals"]["net_profit"], "50.00")
+        self.assertEqual(response.data["totals"]["closing_assets"], "250.00")
+        self.assertEqual(response.data["metrics"]["net_profit_margin"]["value_percent"], "50.00")
+        self.assertEqual(response.data["metrics"]["expense_to_income"]["value_percent"], "50.00")
+        self.assertEqual(response.data["metrics"]["equity_to_assets"]["value_percent"], "100.00")
+        self.assertEqual(response.data["metrics"]["return_on_average_assets"]["value_percent"], "22.22")
+        self.assertEqual(response.data["period"]["start_date"], "2026-12-10")
+        missing = self.client.get(url, {"start_date": "2026-12-10"})
+        self.assertEqual(missing.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_financial_kpi_ratios_return_null_for_zero_denominators(self):
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/financial-kpi-ratios/"
+        response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNone(response.data["metrics"]["net_profit_margin"]["value_percent"])
+        self.assertIsNone(response.data["metrics"]["expense_to_income"]["value_percent"])
+        self.assertIsNone(response.data["metrics"]["liabilities_to_assets"]["value_percent"])
+
     def test_member_can_list_only_own_accounts(self):
         response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/")
         self.assertEqual(response.status_code, 200)
