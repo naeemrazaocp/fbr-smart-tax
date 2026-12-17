@@ -262,6 +262,42 @@ class CashFlowStatementView(TenantReportView):
 
 
 
+class TrialBalanceMovementView(TenantReportView):
+    """Show opening balances, period movements and closing balances for each active account."""
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for the Trial Balance movement report.")
+        tenant = self.get_tenant()
+        accounts = Account.objects.filter(tenant=tenant, is_active=True).order_by('code')
+        rows = []
+        totals = {key: ZERO for key in ('opening_debit', 'opening_credit', 'period_debit', 'period_credit', 'closing_debit', 'closing_credit')}
+        for account in accounts:
+            opening_data = JournalLine.objects.filter(account=account, entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED, entry__entry_date__lt=start).aggregate(debit=Sum('debit'), credit=Sum('credit'))
+            period_data = JournalLine.objects.filter(account=account, entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED, entry__entry_date__gte=start, entry__entry_date__lte=end).aggregate(debit=Sum('debit'), credit=Sum('credit'))
+            opening_net = (opening_data['debit'] or ZERO) - (opening_data['credit'] or ZERO)
+            period_debit = period_data['debit'] or ZERO
+            period_credit = period_data['credit'] or ZERO
+            closing_net = opening_net + period_debit - period_credit
+            opening_debit, opening_credit = max(opening_net, ZERO), max(-opening_net, ZERO)
+            closing_debit, closing_credit = max(closing_net, ZERO), max(-closing_net, ZERO)
+            values = {'opening_debit': opening_debit, 'opening_credit': opening_credit, 'period_debit': period_debit, 'period_credit': period_credit, 'closing_debit': closing_debit, 'closing_credit': closing_credit}
+            for key, value in values.items():
+                totals[key] += value
+            rows.append({
+                'account_id': account.id, 'account_code': account.code, 'account_name': account.name, 'account_type': account.account_type,
+                **{key: f'{value:.2f}' for key, value in values.items()},
+            })
+        return Response({
+            'start_date': start.isoformat(), 'end_date': end.isoformat(),
+            'accounts': rows, **{key: f'{value:.2f}' for key, value in totals.items()},
+            'opening_is_balanced': totals['opening_debit'] == totals['opening_credit'],
+            'period_is_balanced': totals['period_debit'] == totals['period_credit'],
+            'closing_is_balanced': totals['closing_debit'] == totals['closing_credit'],
+            'posted_entries_only': True,
+        })
+
+
 class ComparativeCashFlowView(TenantReportView):
     """Compare a selected cash-flow period with the preceding equal-length period."""
 
