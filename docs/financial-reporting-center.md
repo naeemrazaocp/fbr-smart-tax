@@ -154,3 +154,8 @@ The Comparative Financial Reports export creates one Excel workbook with separat
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-financial-reports/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
 
 Use `export_format=pdf` for the combined PDF. Both dates are required and must be valid; start date cannot be after end date. The export is read-only and does not submit statutory tax returns or certify regulatory compliance.
+
+
+## One-click comparative financial dashboard — Phase 1.48
+
+The Financial Reporting Center provides **Load all comparative financial reports** to retrieve Comparative Profit & Loss, Comparative Balance Sheet, and Comparative Cash Flow together for the selected date range. The three requests run concurrently and the dashboard updates the comparison panels only after all three succeed. P&L and Cash Flow compare the selected range with the immediately preceding equal-length period; Balance Sheet compares the selected end date with the same calendar date one year earlier. The action is read-only and uses the existing tenant-scoped report APIs. Comparative Trial Balance remains available as a separate report.
