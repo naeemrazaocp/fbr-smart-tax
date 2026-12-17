@@ -76,6 +76,29 @@ class AccountingApiTests(TestCase):
         forbidden = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_comparative_financial_reports_export_xlsx_pdf_and_access(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4600", name="Export Income", account_type="income")
+        income = Account.objects.create(tenant=self.tenant, group=income_group, code="4601", name="Export Sales", account_type="income", cash_flow_category="operating")
+        entry = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="CFRE-1", entry_date=date(2026, 12, 15), narration="Export report activity", created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("125.00"))
+        JournalLine.objects.create(entry=entry, account=income, credit=Decimal("125.00"))
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-financial-reports/export/"
+        params = {"start_date": "2026-12-10", "end_date": "2026-12-20"}
+        excel = self.client.get(url, {**params, "export_format": "xlsx"})
+        self.assertEqual(excel.status_code, 200, getattr(excel, "data", None))
+        self.assertIn("comparative-financial-reports.xlsx", excel["Content-Disposition"])
+        self.assertEqual(excel["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        pdf = self.client.get(url, {**params, "export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        invalid = self.client.get(url, {**params, "export_format": "csv"})
+        self.assertEqual(invalid.status_code, 400)
+        missing = self.client.get(url, {"start_date": "2026-12-10"})
+        self.assertEqual(missing.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, params)
+        self.assertEqual(forbidden.status_code, 403)
+
     def test_comparative_trial_balance_export_xlsx_pdf_and_access(self):
         prior = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="CTBE-PRIOR", entry_date=date(2026, 12, 5), narration="Prior balance", created_by=self.user, status=JournalEntry.Status.POSTED)
         JournalLine.objects.create(entry=prior, account=self.cash, debit=Decimal("200.00"))
