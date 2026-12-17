@@ -175,3 +175,8 @@ Choose a report end date and use **Compare Balance Sheet year over year**. The c
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-balance-sheet/?as_of_date=YYYY-MM-DD`
 
 Only posted journal entries from the active tenant are included. A zero prior-year balance produces a null percentage variance.
+
+
+## Phase 1.42 — Comparative Cash Flow
+
+`GET reports/comparative-cash-flow/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` compares cash-flow metrics for the selected date range with the immediately preceding equal-length calendar period. It returns opening and closing cash/bank, operating, investing, financing, unclassified and net cash movement, with current/previous amounts and variances. Only posted journals are included. The same active cash/bank account selection and counterpart cash-flow category rules as the Cash Flow Statement are applied. A zero previous-period amount yields a null percentage variance. The report is tenant-scoped and read-only; it is not a full IAS 7 indirect-method statement or statutory filing.
