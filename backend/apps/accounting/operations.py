@@ -1121,3 +1121,129 @@ class ComparativeTrialBalanceExportView(APIView):
             return response
 
         raise ValidationError("export_format must be xlsx or pdf.")
+
+
+class ComparativeFinancialReportsExportView(APIView):
+    """Export comparative Profit & Loss, Balance Sheet and Cash Flow together."""
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        from .reports import ComparativeProfitAndLossView, ComparativeBalanceSheetView, ComparativeCashFlowView
+
+        start_raw = request.query_params.get("start_date", "").strip()
+        end_raw = request.query_params.get("end_date", "").strip()
+        try:
+            start_date = date.fromisoformat(start_raw) if start_raw else None
+            end_date = date.fromisoformat(end_raw) if end_raw else None
+        except ValueError:
+            raise ValidationError("Dates must be valid calendar dates in YYYY-MM-DD format.")
+        if not start_date or not end_date or start_date.isoformat() != start_raw or end_date.isoformat() != end_raw:
+            raise ValidationError("Both start_date and end_date are required in YYYY-MM-DD format.")
+        if start_date > end_date:
+            raise ValidationError({"start_date": "start_date cannot be after end_date."})
+
+        def get_report(view_class, params):
+            view = view_class()
+            view.kwargs = {"tenant_id": tenant_id}
+            query = request._request.GET.copy()
+            query.clear()
+            query.update(params)
+            original = request._request.GET
+            request._request.GET = query
+            try:
+                return view.get(request, tenant_id).data
+            finally:
+                request._request.GET = original
+
+        pnl = get_report(ComparativeProfitAndLossView, {"start_date": start_raw, "end_date": end_raw})
+        balance = get_report(ComparativeBalanceSheetView, {"as_of_date": end_raw})
+        cash = get_report(ComparativeCashFlowView, {"start_date": start_raw, "end_date": end_raw})
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+
+        def metric_rows(metrics):
+            return [[label, Decimal(value["current"]), Decimal(value["previous"]),
+                     Decimal(value["variance"]), value["variance_percent"] or "N/A"]
+                    for label, value in metrics]
+
+        pnl_rows = metric_rows([
+            ("Income", pnl["income"]), ("Expenses", pnl["expenses"]), ("Net Profit", pnl["net_profit"])
+        ])
+        pnl_rows.extend([[f'{row["code"]} - {row["name"]} ({row["category"]})',
+                          Decimal(row["current"]), Decimal(row["previous"]), Decimal(row["variance"]),
+                          row["variance_percent"] or "N/A"] for row in pnl["accounts"]])
+        balance_rows = metric_rows([
+            ("Assets", balance["assets"]), ("Liabilities", balance["liabilities"]), ("Equity", balance["equity"])
+        ])
+        balance_rows.extend([[f'{row["code"]} - {row["name"]} ({row["category"]})',
+                              Decimal(row["current"]), Decimal(row["previous"]), Decimal(row["variance"]),
+                              row["variance_percent"] or "N/A"] for row in balance["accounts"]])
+        cash_labels = {
+            "opening_cash_and_bank": "Opening Cash & Bank", "operating_cash_flow": "Operating Cash Flow",
+            "investing_cash_flow": "Investing Cash Flow", "financing_cash_flow": "Financing Cash Flow",
+            "unclassified_cash_flow": "Unclassified Cash Flow", "net_change_in_cash": "Net Change in Cash",
+            "closing_cash_and_bank": "Closing Cash & Bank",
+        }
+        cash_rows = metric_rows([(cash_labels[key], value) for key, value in cash["metrics"].items()])
+        columns = ["Report Line", "Current", "Previous", "Variance", "Variance %"]
+
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+            workbook = Workbook()
+            for index, (name, rows, subtitle) in enumerate([
+                ("Profit and Loss", pnl_rows, f'{pnl["current_period"]["start_date"]} to {pnl["current_period"]["end_date"]} vs {pnl["previous_period"]["start_date"]} to {pnl["previous_period"]["end_date"]}'),
+                ("Balance Sheet", balance_rows, f'{balance["current_as_of_date"]} vs {balance["previous_as_of_date"]}'),
+                ("Cash Flow", cash_rows, f'{cash["current_period"]["start_date"]} to {cash["current_period"]["end_date"]} vs {cash["previous_period"]["start_date"]} to {cash["previous_period"]["end_date"]}'),
+            ]):
+                sheet = workbook.active if index == 0 else workbook.create_sheet()
+                sheet.title = name
+                sheet.append([f"Comparative {name}", subtitle])
+                sheet.append(columns)
+                for row in rows:
+                    sheet.append([row[0], *[float(v) if isinstance(v, Decimal) else v for v in row[1:]]])
+                sheet.freeze_panes = "A3"
+                for cell in sheet[2]:
+                    cell.font = Font(bold=True, color="FFFFFF")
+                    cell.fill = PatternFill("solid", fgColor="183153")
+                for row in sheet.iter_rows(min_row=3, min_col=2, max_col=4):
+                    for cell in row:
+                        cell.number_format = '#,##0.00;[Red](#,##0.00)'
+                for column in sheet.columns:
+                    letter = get_column_letter(column[0].column)
+                    sheet.column_dimensions[letter].width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 48)
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="comparative-financial-reports.xlsx"'
+            return response
+
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A3, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
+            output = BytesIO()
+            styles = getSampleStyleSheet()
+            story = [Paragraph("Comparative Financial Reports", styles["Title"]),
+                     Paragraph(f"{start_raw} to {end_raw}", styles["Normal"]), Spacer(1, 12)]
+            for name, rows in [("Profit and Loss", pnl_rows), ("Balance Sheet", balance_rows), ("Cash Flow", cash_rows)]:
+                data = [[Paragraph(escape(value), styles["BodyText"]) for value in columns]]
+                data.extend([[str(row[0]), *[f"{v:,.2f}" if isinstance(v, Decimal) else str(v) for v in row[1:]]] for row in rows)
+                table = Table(data, repeatRows=1)
+                table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                    ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 7),
+                ]))
+                story.extend([Paragraph(escape(name), styles["Heading2"]), table, Spacer(1, 14)])
+            doc = SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=20, rightMargin=20)
+            doc.build(story)
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="comparative-financial-reports.pdf"'
+            return response
+
+        raise ValidationError("export_format must be xlsx or pdf.")
