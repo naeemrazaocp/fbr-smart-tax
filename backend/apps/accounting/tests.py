@@ -799,6 +799,28 @@ class AccountingApiTests(TestCase):
         forbidden = self.client.get(url, {"as_of_date": "2026-12-16"})
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_comparative_cash_flow_compares_equal_length_periods(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code='4300', name='Cash Sales', account_type='income')
+        income = Account.objects.create(tenant=self.tenant, group=income_group, code='4301', name='Cash Sales', account_type='income', cash_flow_category='operating')
+        for number, entry_date, amount in [('CF-PREV', date(2026, 12, 9), '100.00'), ('CF-CURR', date(2026, 12, 10), '150.00')]:
+            entry = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number=number, entry_date=entry_date, narration=number, created_by=self.user, status=JournalEntry.Status.POSTED)
+            JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal(amount))
+            JournalLine.objects.create(entry=entry, account=income, credit=Decimal(amount))
+        draft = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number='CF-DRAFT', entry_date=date(2026, 12, 10), narration='Draft excluded', created_by=self.user)
+        JournalLine.objects.create(entry=draft, account=self.cash, debit=Decimal('900.00'))
+        url = f'/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-cash-flow/'
+        response = self.client.get(url, {'start_date': '2026-12-10', 'end_date': '2026-12-10'})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['previous_period'], {'start_date': '2026-12-09', 'end_date': '2026-12-09'})
+        self.assertEqual(response.data['metrics']['operating_cash_flow']['current'], '150.00')
+        self.assertEqual(response.data['metrics']['operating_cash_flow']['previous'], '100.00')
+        self.assertEqual(response.data['metrics']['net_change_in_cash']['variance'], '50.00')
+        invalid = self.client.get(url, {'start_date': '2026-12-10'})
+        self.assertEqual(invalid.status_code, 400)
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(url, {'start_date': '2026-12-10', 'end_date': '2026-12-10'})
+        self.assertEqual(forbidden.status_code, 403)
+
     def test_comparative_balance_sheet_handles_leap_day_and_zero_prior_percentage(self):
         url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-balance-sheet/"
         response = self.client.get(url, {"as_of_date": "2024-02-29"})
