@@ -364,3 +364,8 @@ The Financial KPI dashboard now visualizes the monthly income and expenses serie
 ### Phase 1.56 — Monthly Financial KPI Trend Export
 
 The monthly KPI trend can now be downloaded as a formatted Excel workbook or landscape PDF. Exports include each month’s covered dates, income, expenses, net profit, and all five KPI percentages, preserve partial first/last months, and enforce the existing 24-calendar-month limit. The export is read-only and tenant-scoped; these are management indicators, not statutory filings. See [Financial Reporting Center](docs/financial-reporting-center.md#monthly-financial-kpi-trend-exports--phase-156).
+
+
+### Phase 1.57 — Monthly Cash Flow Trend
+
+Added a tenant-scoped monthly cash flow trend API and Financial Reporting Center table. It shows opening/closing cash and bank plus operating, investing, financing, unclassified and net cash movements for each covered month. Partial-month ranges are supported, the 24-calendar-month limit is enforced, and posted-entry classification follows the existing cash-flow statement logic. Management reporting only; not a statutory cash flow statement or filing.
