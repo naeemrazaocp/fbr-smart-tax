@@ -196,3 +196,13 @@ The Financial Reporting Center includes a Financial KPI Dashboard. After selecti
 - Return on average assets
 
 The dashboard displays each percentage, its formula, numerator and denominator, and supporting period totals. It shows N/A when the API returns a null percentage because the denominator is zero. The dashboard does not present current ratio or quick ratio because current/non-current account classifications are not yet available. Values are management indicators, not a statutory filing or assurance opinion.
+
+
+## Financial KPI exports — Phase 1.52
+
+After calculating the Financial KPI Dashboard for a selected date range, users can export the five management indicators and their calculation inputs to Excel or PDF.
+
+API:
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/financial-kpi-ratios/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
+
+Use `export_format=pdf` for a landscape PDF. Both dates are required and validated by the underlying KPI report. The export includes each indicator's numerator, denominator, formula and result, plus supporting period totals. Null ratios are shown as N/A. It is tenant-scoped, read-only, and based on posted journal entries; these management indicators are not statutory filings.
