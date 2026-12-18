@@ -241,3 +241,13 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/financial-kpi-trend/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
 
 Use `export_format=pdf` for PDF. Both dates are required; the same 24-calendar-month limit applies. Exports are tenant-scoped, read-only, and based on posted journal entries. These are management reports, not statutory financial statements or FBR filings.
+
+
+## Monthly Cash Flow Trend — Phase 1.57
+
+The Financial Reporting Center can load a month-by-month cash and bank movement series for a selected date range.
+
+API:
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/cash-flow-trend/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+Each monthly point includes the actual covered dates, opening and closing cash/bank, operating, investing, financing and unclassified cash flow, and net change. Closing cash for each month becomes the next month's opening cash. Partial first and last months are supported; the range is limited to 24 calendar months. The classification logic matches the existing Cash Flow Statement: a cash movement is classified only when all non-cash counterpart lines share one category; mixed or untagged movements remain unclassified. Only posted entries for the active tenant are included. This is a management trend, not a statutory IAS 7 statement or filing.
