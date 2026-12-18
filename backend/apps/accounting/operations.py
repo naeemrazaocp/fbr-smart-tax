@@ -855,7 +855,7 @@ class TrialBalanceMovementExportView(APIView):
             data.extend([[str(row[0]), str(row[1]), str(row[2]), *[f"{value:.2f}" for value in row[3:]]] for row in rows])
             data.append(["", "TOTAL", "", *[f"{value:.2f}" for value in totals]])
             doc = SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=18, rightMargin=18)
-            table = Table(data, repeatRows=1)
+            table = Table(data, repeatRows=1, colWidths=[75, 70, 70, 80, 80, 80, 90, 90, 90, 90, 100])
             table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
