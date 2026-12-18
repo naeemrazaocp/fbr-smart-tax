@@ -251,3 +251,13 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/cash-flow-trend/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 Each monthly point includes the actual covered dates, opening and closing cash/bank, operating, investing, financing and unclassified cash flow, and net change. Closing cash for each month becomes the next month's opening cash. Partial first and last months are supported; the range is limited to 24 calendar months. The classification logic matches the existing Cash Flow Statement: a cash movement is classified only when all non-cash counterpart lines share one category; mixed or untagged movements remain unclassified. Only posted entries for the active tenant are included. This is a management trend, not a statutory IAS 7 statement or filing.
+
+
+## Monthly Cash Flow Trend exports — Phase 1.58
+
+After loading the monthly cash flow trend, users can download the selected range as a formatted Excel workbook or landscape PDF.
+
+API:
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/cash-flow-trend/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
+
+Use `export_format=pdf` for PDF. Both dates are required; the same 24-calendar-month limit applies. Exports include opening/closing cash and bank, operating, investing, financing, unclassified and net movements for each covered month, plus the classification note. Data is tenant-scoped and based only on posted entries. These are management reports, not a statutory IAS 7 statement or filing.
