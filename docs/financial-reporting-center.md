@@ -226,3 +226,8 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/financial-kpi-trend/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 The endpoint returns one point per calendar month, including partial first and last months when the selected range begins or ends mid-month. It is limited to 24 calendar months to bound query cost. Balance-sheet ratios use each month's closing balances; return on average assets uses that period's opening and closing assets. Posted entries only; management use, not statutory reporting.
+
+
+## Monthly KPI trend visualization — Phase 1.55
+
+The Financial KPI dashboard adds a grouped monthly column chart for income and expenses over the selected reporting range. Both series share a common vertical scale so their relative movement can be compared month by month. Exact amounts and all five KPI percentages remain available in the adjacent data table. The chart is read-only and uses the existing tenant-scoped Phase 1.54 trend response.
