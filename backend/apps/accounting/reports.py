@@ -658,3 +658,48 @@ class ComparativeBalanceSheetView(TenantReportView):
             "equity": totals["equity"], "accounts": accounts,
             "percentage_note": "Variance percentage is unavailable when the previous-year balance is zero.",
         })
+
+
+class FinancialKpiTrendView(TenantReportView):
+    """Return monthly KPI snapshots for a bounded date range."""
+    MAX_MONTHS = 24
+
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for financial KPI trends.")
+        month_count = (end.year - start.year) * 12 + end.month - start.month + 1
+        if month_count > self.MAX_MONTHS:
+            raise ValidationError("Financial KPI trends are limited to 24 calendar months.")
+        tenant = self.get_tenant()
+        periods = []
+        cursor_year, cursor_month = start.year, start.month
+        while (cursor_year, cursor_month) <= (end.year, end.month):
+            month_start = date(cursor_year, cursor_month, 1)
+            if cursor_month == 12:
+                next_month = date(cursor_year + 1, 1, 1)
+            else:
+                next_month = date(cursor_year, cursor_month + 1, 1)
+            month_end = next_month - timedelta(days=1)
+            period_start = max(start, month_start)
+            period_end = min(end, month_end)
+            payload = financial_kpi_payload(tenant, period_start, period_end)
+            periods.append({
+                "label": month_start.strftime("%b %Y"),
+                "start_date": period_start.isoformat(),
+                "end_date": period_end.isoformat(),
+                "metrics": {key: value["value_percent"] for key, value in payload["metrics"].items()},
+                "income": payload["totals"]["income"],
+                "expenses": payload["totals"]["expenses"],
+                "net_profit": payload["totals"]["net_profit"],
+            })
+            cursor_year, cursor_month = (cursor_year + 1, 1) if cursor_month == 12 else (cursor_year, cursor_month + 1)
+        return Response({
+            "start_date": start.isoformat(), "end_date": end.isoformat(),
+            "period_count": len(periods), "periods": periods,
+            "notes": [
+                "Each point is calculated for the portion of its calendar month inside the selected date range.",
+                "Balance-sheet ratios use each period's closing balances; return on average assets uses opening and closing assets for that period.",
+                "Only posted entries for the active tenant are included. These are management indicators, not statutory ratios.",
+            ],
+        })
