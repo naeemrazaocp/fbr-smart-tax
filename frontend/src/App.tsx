@@ -12,6 +12,13 @@ type BankLine = { id: number; transaction_date: string; description: string; ref
 type MatchSuggestion = { journal_line: number; entry_number: string; entry_date: string; description: string; amount: string; reference_match: boolean };
 type ProfitLossReport = { total_income: string; total_expenses: string; net_profit: string; income: { code: string; name: string; amount: string }[]; expenses: { code: string; name: string; amount: string }[] };
 type FinancialKpiMetric = { value_percent: string | null; numerator: string; denominator: string; formula: string };
+type ComparativeFinancialKpiRatios = {
+  current_period: { start_date: string; end_date: string };
+  previous_period: { start_date: string; end_date: string };
+  metrics: Record<"net_profit_margin" | "expense_to_income" | "liabilities_to_assets" | "equity_to_assets" | "return_on_average_assets", ComparativeMetric & { formula: string }>;
+  percentage_note: string;
+  notes: string[];
+};
 type FinancialKpiRatios = {
   period: { start_date: string; end_date: string };
   totals: { income: string; expenses: string; net_profit: string; opening_assets: string; closing_assets: string; liabilities: string; equity_including_earnings: string };
@@ -147,6 +154,8 @@ function App() {
   const [comparativeReportsBusy, setComparativeReportsBusy] = useState(false);
   const [financialKpis, setFinancialKpis] = useState<FinancialKpiRatios | null>(null);
   const [financialKpisBusy, setFinancialKpisBusy] = useState(false);
+  const [comparativeFinancialKpis, setComparativeFinancialKpis] = useState<ComparativeFinancialKpiRatios | null>(null);
+  const [comparativeFinancialKpisBusy, setComparativeFinancialKpisBusy] = useState(false);
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
@@ -566,6 +575,22 @@ function App() {
       setNotice("Financial KPI dashboard refreshed using posted journal entries.");
     } catch (e) { reportError(e); }
     finally { setFinancialKpisBusy(false); }
+  }
+
+  async function loadComparativeFinancialKpis() {
+    if (!tokens || !selected || !reportStartDate || !reportEndDate) return;
+    if (reportStartDate > reportEndDate) { setError("Report start date cannot be after the end date."); setNotice(""); return; }
+    setComparativeFinancialKpisBusy(true); setError(""); setNotice("");
+    try {
+      const params = new URLSearchParams({ start_date: reportStartDate, end_date: reportEndDate });
+      const result = await api<ComparativeFinancialKpiRatios>(
+        `/tenants/${selected.tenant.id}/accounting/reports/comparative-financial-kpi-ratios/?${params.toString()}`,
+        tokens.access,
+      );
+      setComparativeFinancialKpis(result);
+      setNotice("Comparative financial KPI ratios loaded.");
+    } catch (e) { reportError(e); }
+    finally { setComparativeFinancialKpisBusy(false); }
   }
 
   async function exportFinancialStatements(format: "xlsx" | "pdf") {
