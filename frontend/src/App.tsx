@@ -11,6 +11,19 @@ type BankStatement = { id: number; statement_number: string; cash_bank_account_n
 type BankLine = { id: number; transaction_date: string; description: string; reference: string; amount: string; status: string; matched_journal_line_id: number | null };
 type MatchSuggestion = { journal_line: number; entry_number: string; entry_date: string; description: string; amount: string; reference_match: boolean };
 type ProfitLossReport = { total_income: string; total_expenses: string; net_profit: string; income: { code: string; name: string; amount: string }[]; expenses: { code: string; name: string; amount: string }[] };
+type FinancialKpiMetric = { value_percent: string | null; numerator: string; denominator: string; formula: string };
+type FinancialKpiRatios = {
+  period: { start_date: string; end_date: string };
+  totals: { income: string; expenses: string; net_profit: string; opening_assets: string; closing_assets: string; liabilities: string; equity_including_earnings: string };
+  metrics: {
+    net_profit_margin: FinancialKpiMetric;
+    expense_to_income: FinancialKpiMetric;
+    liabilities_to_assets: FinancialKpiMetric;
+    equity_to_assets: FinancialKpiMetric;
+    return_on_average_assets: FinancialKpiMetric;
+  };
+  notes: string[];
+};
 type ComparativeMetric = { current: string; previous: string; variance: string; variance_percent: string | null };
 type ComparativeProfitLoss = { current_period: { start_date: string; end_date: string }; previous_period: { start_date: string; end_date: string }; income: ComparativeMetric; expenses: ComparativeMetric; net_profit: ComparativeMetric; accounts: { account_id: number; code: string; name: string; category: string; current: string; previous: string; variance: string; variance_percent: string | null }[]; percentage_note: string };
 type TrialBalanceMovement = { start_date: string; end_date: string; accounts: { account_id: number; account_code: string; account_name: string; account_type: string; opening_debit: string; opening_credit: string; period_debit: string; period_credit: string; closing_debit: string; closing_credit: string }[]; opening_debit: string; opening_credit: string; period_debit: string; period_credit: string; closing_debit: string; closing_credit: string; opening_is_balanced: boolean; period_is_balanced: boolean; closing_is_balanced: boolean; posted_entries_only: boolean };
@@ -132,6 +145,8 @@ function App() {
   const [comparativeCashFlow, setComparativeCashFlow] = useState<ComparativeCashFlow | null>(null);
   const [comparativeCashFlowBusy, setComparativeCashFlowBusy] = useState(false);
   const [comparativeReportsBusy, setComparativeReportsBusy] = useState(false);
+  const [financialKpis, setFinancialKpis] = useState<FinancialKpiRatios | null>(null);
+  const [financialKpisBusy, setFinancialKpisBusy] = useState(false);
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
@@ -505,6 +520,27 @@ function App() {
       setNotice("All comparative financial reports loaded. P&L and Cash Flow use the preceding equal-length period; Balance Sheet uses the same date one year earlier.");
     } catch (e) { reportError(e); }
     finally { setComparativeReportsBusy(false); }
+  }
+
+
+  async function loadFinancialKpis() {
+    if (!tokens || !selected || !reportStartDate || !reportEndDate) return;
+    if (reportStartDate > reportEndDate) {
+      setError("Report start date cannot be after the end date.");
+      setNotice("");
+      return;
+    }
+    setFinancialKpisBusy(true); setError(""); setNotice("");
+    try {
+      const params = new URLSearchParams({ start_date: reportStartDate, end_date: reportEndDate });
+      const result = await api<FinancialKpiRatios>(
+        `/tenants/${selected.tenant.id}/accounting/reports/financial-kpi-ratios/?${params.toString()}`,
+        tokens.access,
+      );
+      setFinancialKpis(result);
+      setNotice("Financial KPI dashboard refreshed using posted journal entries.");
+    } catch (e) { reportError(e); }
+    finally { setFinancialKpisBusy(false); }
   }
 
   async function exportFinancialStatements(format: "xlsx" | "pdf") {
@@ -963,6 +999,33 @@ function App() {
             </form>
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("xlsx")}>{financialStatementsExportBusy ? "Preparing…" : "Export Excel"}</button><button type="button" className="button button-ghost" disabled={financialStatementsExportBusy || reportsBusy || !profitLossReport || !balanceSheetReport || !cashFlowReport} onClick={() => exportFinancialStatements("pdf")}>Export PDF</button></div>
             <div className="report-export-actions"><button type="button" className="button button-primary" disabled={comparativeReportsBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadAllComparativeFinancialReports}>{comparativeReportsBusy ? "Loading comparisons…" : "Load all comparative financial reports"}</button></div>
+
+            <section className="report-block financial-kpi-dashboard">
+              <div className="panel-heading"><div><p className="eyebrow">MANAGEMENT INSIGHTS · PHASE 1.51</p><h3>Financial KPI dashboard</h3></div><span className="count-chip">5 indicators</span></div>
+              <p className="muted">Calculate management ratios for the selected reporting period. Values are derived from posted entries in this workspace.</p>
+              <div className="report-export-actions"><button type="button" className="button button-primary" disabled={financialKpisBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadFinancialKpis}>{financialKpisBusy ? "Calculating…" : "Calculate financial KPIs"}</button></div>
+              {financialKpis && <>
+                <p className="muted">Period: {financialKpis.period.start_date} to {financialKpis.period.end_date}</p>
+                <div className="report-kpis financial-kpi-cards">
+                  <div><small>NET PROFIT MARGIN</small><strong>{financialKpis.metrics.net_profit_margin.value_percent === null ? "N/A" : `${financialKpis.metrics.net_profit_margin.value_percent}%`}</strong><small>{financialKpis.metrics.net_profit_margin.formula}</small></div>
+                  <div><small>EXPENSE TO INCOME</small><strong>{financialKpis.metrics.expense_to_income.value_percent === null ? "N/A" : `${financialKpis.metrics.expense_to_income.value_percent}%`}</strong><small>{financialKpis.metrics.expense_to_income.formula}</small></div>
+                  <div><small>LIABILITIES TO ASSETS</small><strong>{financialKpis.metrics.liabilities_to_assets.value_percent === null ? "N/A" : `${financialKpis.metrics.liabilities_to_assets.value_percent}%`}</strong><small>{financialKpis.metrics.liabilities_to_assets.formula}</small></div>
+                  <div><small>EQUITY TO ASSETS</small><strong>{financialKpis.metrics.equity_to_assets.value_percent === null ? "N/A" : `${financialKpis.metrics.equity_to_assets.value_percent}%`}</strong><small>{financialKpis.metrics.equity_to_assets.formula}</small></div>
+                  <div><small>RETURN ON AVERAGE ASSETS</small><strong>{financialKpis.metrics.return_on_average_assets.value_percent === null ? "N/A" : `${financialKpis.metrics.return_on_average_assets.value_percent}%`}</strong><small>{financialKpis.metrics.return_on_average_assets.formula}</small></div>
+                </div>
+                <div className="table-wrap"><table><thead><tr><th>Indicator</th><th>Numerator</th><th>Denominator</th><th>Result</th></tr></thead><tbody>
+                  {([
+                    ["Net profit margin", financialKpis.metrics.net_profit_margin],
+                    ["Expense to income", financialKpis.metrics.expense_to_income],
+                    ["Liabilities to assets", financialKpis.metrics.liabilities_to_assets],
+                    ["Equity to assets", financialKpis.metrics.equity_to_assets],
+                    ["Return on average assets", financialKpis.metrics.return_on_average_assets],
+                  ] as [string, FinancialKpiMetric][]).map(([label, metric]) => <tr key={label}><td>{label}<small>{metric.formula}</small></td><td>{metric.numerator}</td><td>{metric.denominator}</td><td>{metric.value_percent === null ? "N/A" : `${metric.value_percent}%`}</td></tr>)}
+                </tbody></table></div>
+                <p className="muted">Income: {financialKpis.totals.income} · Expenses: {financialKpis.totals.expenses} · Net profit: {financialKpis.totals.net_profit} · Closing assets: {financialKpis.totals.closing_assets}</p>
+                {financialKpis.notes.map((note) => <p className="muted" key={note}>{note}</p>)}
+              </>}
+            </section>
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeBusy || !selected} onClick={loadComparativeProfitLoss}>{comparativeBusy ? "Comparing…" : "Compare with previous period"}</button></div>
             {comparativeProfitLoss && <div className="report-block"><h3>Comparative Profit &amp; Loss <small>{comparativeProfitLoss.current_period.start_date} to {comparativeProfitLoss.current_period.end_date} vs {comparativeProfitLoss.previous_period.start_date} to {comparativeProfitLoss.previous_period.end_date}</small></h3><div className="table-wrap"><table><thead><tr><th>Measure</th><th>Current</th><th>Previous</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{([{label:"Income",metric:comparativeProfitLoss.income},{label:"Expenses",metric:comparativeProfitLoss.expenses},{label:"Net profit",metric:comparativeProfitLoss.net_profit}]).map(({label,metric}) => <tr key={label}><td>{label}</td><td>{metric.current}</td><td>{metric.previous}</td><td>{metric.variance}</td><td>{metric.variance_percent === null ? "—" : `${metric.variance_percent}%`}</td></tr>)}</tbody></table></div><h4>Account-level comparison</h4><div className="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Current</th><th>Previous</th><th>Variance</th><th>Variance %</th></tr></thead><tbody>{comparativeProfitLoss.accounts.map(row => <tr key={row.account_id}><td>{row.code} · {row.name}</td><td>{row.category}</td><td>{row.current}</td><td>{row.previous}</td><td>{row.variance}</td><td>{row.variance_percent === null ? "—" : `${row.variance_percent}%`}</td></tr>)}</tbody></table></div><p className="muted">{comparativeProfitLoss.percentage_note} Only posted journal entries are included.</p></div>}
             <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeBalanceBusy || !selected || !reportEndDate} onClick={loadComparativeBalanceSheet}>{comparativeBalanceBusy ? "Comparing…" : "Compare Balance Sheet year over year"}</button></div>
