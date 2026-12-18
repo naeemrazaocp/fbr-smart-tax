@@ -379,3 +379,8 @@ Added formatted Excel and landscape PDF downloads for the monthly cash flow tren
 ### Phase 1.59 — Monthly Cash Flow Trend Chart
 
 The Financial Reporting Center now visualizes monthly operating, investing, financing, unclassified, and net cash movements in a grouped chart. Positive and negative values appear on opposite sides of a shared zero baseline; hover labels expose category values. The existing monthly detail table and Excel/PDF exports remain available. This is a read-only management visualization, not a statutory IAS 7 statement.
+
+
+### Phase 1.60 — Monthly Cash Flow Trend Summary
+
+Added period summary figures to the monthly cash flow trend: total operating, investing, financing, unclassified and net cash movements, plus the final covered month's closing cash/bank balance. Movement figures are summed across covered months; closing cash is taken from the final month, not added. The read-only summary uses the existing tenant-scoped posted-entry trend data.
