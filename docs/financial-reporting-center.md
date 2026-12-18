@@ -183,3 +183,16 @@ The response includes period income, expenses and net profit; opening and closin
 All calculations use posted journal entries for the active tenant. The API returns the numerator, denominator, formula and percentage for each metric. A percentage is null when its denominator is zero; it does not substitute zero or an arbitrary value. Opening assets are measured on the day before the selected start date.
 
 These are general management indicators, not a substitute for reviewed financial statements. The current chart of accounts does not distinguish current from non-current assets or liabilities, so this endpoint deliberately does not claim to calculate current ratio, quick ratio or working capital. It does not infer statutory classifications or submit tax returns.
+
+
+## Financial KPI dashboard — Phase 1.51
+
+The Financial Reporting Center includes a Financial KPI Dashboard. After selecting the reporting period, users can calculate and review five read-only indicators from the `financial-kpi-ratios` API:
+
+- Net profit margin
+- Expense-to-income
+- Liabilities-to-assets
+- Equity-to-assets
+- Return on average assets
+
+The dashboard displays each percentage, its formula, numerator and denominator, and supporting period totals. It shows N/A when the API returns a null percentage because the denominator is zero. The dashboard does not present current ratio or quick ratio because current/non-current account classifications are not yet available. Values are management indicators, not a statutory filing or assurance opinion.
