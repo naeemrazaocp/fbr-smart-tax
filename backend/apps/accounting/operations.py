@@ -1264,6 +1264,88 @@ class ComparativeFinancialReportsExportView(APIView):
         raise ValidationError("export_format must be xlsx or pdf.")
 
 
+class FinancialKpiTrendExportView(APIView):
+    """Export the bounded monthly financial KPI trend for the active tenant."""
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        from .reports import FinancialKpiTrendView
+        view = FinancialKpiTrendView()
+        view.kwargs = {"tenant_id": tenant_id}
+        report = view.get(request, tenant_id).data
+        headers = [
+            "Month", "Period start", "Period end", "Income", "Expenses",
+            "Net profit", "Net profit margin %", "Expense to income %",
+            "Liabilities to assets %", "Equity to assets %",
+            "Return on average assets %",
+        ]
+        metric_keys = [
+            "net_profit_margin", "expense_to_income", "liabilities_to_assets",
+            "equity_to_assets", "return_on_average_assets",
+        ]
+        rows = []
+        for period in report["periods"]:
+            rows.append([
+                period["label"], period["start_date"], period["end_date"],
+                *[float(Decimal(period[key])) for key in ("income", "expenses", "net_profit")],
+                *[period["metrics"][key] if period["metrics"][key] is not None else "N/A" for key in metric_keys],
+            ])
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Monthly KPI Trend"
+            sheet.append(["Monthly Financial KPI Trend", f'{report["start_date"]} to {report["end_date"]}'])
+            sheet.append(headers)
+            for row in rows:
+                sheet.append(row)
+            for cell in sheet[2]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="183153")
+            for row in sheet.iter_rows(min_row=3, max_row=2 + len(rows), min_col=4, max_col=6):
+                for cell in row:
+                    cell.number_format = '#,##0.00;[Red](#,##0.00)'
+            for column in sheet.columns:
+                letter = get_column_letter(column[0].column)
+                sheet.column_dimensions[letter].width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 30)
+            sheet.freeze_panes = "A3"
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="monthly-financial-kpi-trend.xlsx"'
+            return response
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A3, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
+            output = BytesIO()
+            styles = getSampleStyleSheet()
+            data = [[Paragraph(escape(value), styles["BodyText"]) for value in headers]]
+            data.extend([[Paragraph(escape(str(value)), styles["BodyText"]) for value in row] for row in rows])
+            table = Table(data, repeatRows=1)
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                ("FONTSIZE", (0, 0), (-1, -1), 6),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            title = f'Monthly Financial KPI Trend: {report["start_date"]} to {report["end_date"]}'
+            SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=18, rightMargin=18).build([
+                Paragraph(escape(title), styles["Title"]), Spacer(1, 10), table,
+                Spacer(1, 10), Paragraph("Management indicators based on posted entries. Not a statutory filing.", styles["BodyText"]),
+            ])
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="monthly-financial-kpi-trend.pdf"'
+            return response
+        raise ValidationError("export_format must be xlsx or pdf.")
+
+
 class FinancialKpiRatiosExportView(APIView):
     """Export selected-period financial KPI ratios and calculation inputs."""
     permission_classes = [IsActiveAccountingMember]
