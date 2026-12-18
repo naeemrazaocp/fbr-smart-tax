@@ -1262,3 +1262,95 @@ class ComparativeFinancialReportsExportView(APIView):
             return response
 
         raise ValidationError("export_format must be xlsx or pdf.")
+
+
+class FinancialKpiRatiosExportView(APIView):
+    """Export selected-period financial KPI ratios and calculation inputs."""
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        from .reports import FinancialKpiRatiosView
+        view = FinancialKpiRatiosView()
+        view.kwargs = {"tenant_id": tenant_id}
+        report = view.get(request, tenant_id).data
+        labels = {
+            "net_profit_margin": "Net profit margin",
+            "expense_to_income": "Expense to income",
+            "liabilities_to_assets": "Liabilities to assets",
+            "equity_to_assets": "Equity to assets",
+            "return_on_average_assets": "Return on average assets",
+        }
+        rows = []
+        for key, label in labels.items():
+            metric = report["metrics"][key]
+            rows.append([label, metric["numerator"], metric["denominator"],
+                         metric["value_percent"] if metric["value_percent"] is not None else "N/A",
+                         metric["formula"]])
+        totals = report["totals"]
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+        headers = ["Indicator", "Numerator", "Denominator", "Result %", "Formula"]
+        supporting = [
+            ("Income", "income"), ("Expenses", "expenses"), ("Net profit", "net_profit"),
+            ("Opening assets", "opening_assets"), ("Closing assets", "closing_assets"),
+            ("Liabilities", "liabilities"), ("Equity including earnings", "equity_including_earnings"),
+        ]
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Financial KPIs"
+            sheet.append(["Financial KPI Ratios", f'{report["period"]["start_date"]} to {report["period"]["end_date"]}'])
+            sheet.append(headers)
+            for row in rows:
+                sheet.append(row)
+            sheet.append([])
+            sheet.append(["Supporting total", "Amount"])
+            for label, key in supporting:
+                sheet.append([label, float(Decimal(totals[key]))])
+            for row_num in (2, 9):
+                for cell in sheet[row_num]:
+                    cell.font = Font(bold=True, color="FFFFFF")
+                    cell.fill = PatternFill("solid", fgColor="183153")
+            for row in sheet.iter_rows(min_row=3, max_row=7, min_col=2, max_col=3):
+                for cell in row:
+                    cell.number_format = '#,##0.00;[Red](#,##0.00)'
+            for column in sheet.columns:
+                letter = get_column_letter(column[0].column)
+                sheet.column_dimensions[letter].width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 58)
+            sheet.freeze_panes = "A3"
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="financial-kpi-ratios.xlsx"'
+            return response
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
+            output = BytesIO()
+            styles = getSampleStyleSheet()
+            data = [[Paragraph(escape(value), styles["BodyText"]) for value in headers]]
+            data.extend([[Paragraph(escape(str(value)), styles["BodyText"]) for value in row] for row in rows])
+            data.append(["Supporting total", "Amount", "", "", ""])
+            data.extend([[label, f'{Decimal(totals[key]):,.2f}', "", "", ""] for label, key in supporting])
+            table = Table(data, repeatRows=1, colWidths=[125, 85, 85, 65, 330])
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            title = f'Financial KPI Ratios: {report["period"]["start_date"]} to {report["period"]["end_date"]}'
+            SimpleDocTemplate(output, pagesize=landscape(A4), leftMargin=18, rightMargin=18).build([
+                Paragraph(escape(title), styles["Title"]), Spacer(1, 10), table,
+                Spacer(1, 10), Paragraph("Management indicators based on posted entries. Not a statutory filing.", styles["BodyText"]),
+            ])
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="financial-kpi-ratios.pdf"'
+            return response
+        raise ValidationError("export_format must be xlsx or pdf.")
