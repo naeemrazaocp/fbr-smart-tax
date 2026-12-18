@@ -369,3 +369,8 @@ The monthly KPI trend can now be downloaded as a formatted Excel workbook or lan
 ### Phase 1.57 — Monthly Cash Flow Trend
 
 Added a tenant-scoped monthly cash flow trend API and Financial Reporting Center table. It shows opening/closing cash and bank plus operating, investing, financing, unclassified and net cash movements for each covered month. Partial-month ranges are supported, the 24-calendar-month limit is enforced, and posted-entry classification follows the existing cash-flow statement logic. Management reporting only; not a statutory cash flow statement or filing.
+
+
+### Phase 1.58 — Monthly Cash Flow Trend Export
+
+Added formatted Excel and landscape PDF downloads for the monthly cash flow trend, including opening/closing balances, all cash-flow categories, unclassified movements and net change. Existing date-range and tenant access restrictions apply; only posted entries are included. This management report is not a statutory IAS 7 statement or filing.
