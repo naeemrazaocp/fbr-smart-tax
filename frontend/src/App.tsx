@@ -166,6 +166,7 @@ function App() {
   const [comparativeFinancialKpisBusy, setComparativeFinancialKpisBusy] = useState(false);
   const [financialKpiTrend, setFinancialKpiTrend] = useState<FinancialKpiTrend | null>(null);
   const [financialKpiTrendBusy, setFinancialKpiTrendBusy] = useState(false);
+  const [financialKpiTrendExportBusy, setFinancialKpiTrendExportBusy] = useState(false);
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
@@ -598,6 +599,34 @@ function App() {
       setNotice("Monthly financial KPI trend loaded.");
     } catch (e) { reportError(e); }
     finally { setFinancialKpiTrendBusy(false); }
+  }
+
+
+  async function exportFinancialKpiTrend(format: "xlsx" | "pdf") {
+    if (!tokens || !selected || !financialKpiTrend || !reportStartDate || !reportEndDate) return;
+    setFinancialKpiTrendExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ start_date: reportStartDate, end_date: reportEndDate, export_format: format });
+    const path = `/tenants/${selected.tenant.id}/accounting/reports/financial-kpi-trend/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) throw new Error(await response.text() || `Monthly KPI trend ${format.toUpperCase()} export failed`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `monthly-financial-kpi-trend.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Monthly KPI trend ${format.toUpperCase()} downloaded.`);
+    } catch (e) { reportError(e); }
+    finally { setFinancialKpiTrendExportBusy(false); }
   }
 
   async function loadComparativeFinancialKpis() {
@@ -1099,7 +1128,7 @@ function App() {
                 {financialKpis.notes.map((note) => <p className="muted" key={note}>{note}</p>)}
               </>}
               <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={financialKpiTrendBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadFinancialKpiTrend}>{financialKpiTrendBusy ? "Loading monthly trend…" : "Load monthly KPI trend"}</button></div>
-              {financialKpiTrend && <div className="report-block"><h4>Monthly KPI trend <small>{financialKpiTrend.start_date} to {financialKpiTrend.end_date}</small></h4><div className="kpi-trend-chart" role="img" aria-label="Monthly income and expenses comparison chart"><div className="kpi-trend-legend"><span><i className="income-key" />Income</span><span><i className="expense-key" />Expenses</span></div>{financialKpiTrend.periods.map((period) => { const income = Math.max(0, Number(period.income) || 0); const expenses = Math.max(0, Number(period.expenses) || 0); const ceiling = Math.max(1, ...financialKpiTrend.periods.flatMap((point) => [Number(point.income) || 0, Number(point.expenses) || 0])); return <div className="kpi-trend-month" key={period.label}><div className="kpi-trend-bars"><div className="kpi-trend-bar income-bar" style={{ height: `${Math.max(2, income / ceiling * 100)}%` }} title={`Income: ${period.income}`} /><div className="kpi-trend-bar expense-bar" style={{ height: `${Math.max(2, expenses / ceiling * 100)}%` }} title={`Expenses: ${period.expenses}`} /></div><small>{period.label}</small></div>; })}</div><div className="table-wrap"><table><thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net profit</th><th>Net margin %</th><th>Expense / income %</th><th>Liabilities / assets %</th><th>Equity / assets %</th><th>Return on avg. assets %</th></tr></thead><tbody>{financialKpiTrend.periods.map((period) => <tr key={period.label}><td>{period.label}</td><td>{period.income}</td><td>{period.expenses}</td><td>{period.net_profit}</td><td>{period.metrics.net_profit_margin ?? "N/A"}</td><td>{period.metrics.expense_to_income ?? "N/A"}</td><td>{period.metrics.liabilities_to_assets ?? "N/A"}</td><td>{period.metrics.equity_to_assets ?? "N/A"}</td><td>{period.metrics.return_on_average_assets ?? "N/A"}</td></tr>)}</tbody></table></div>{financialKpiTrend.notes.map((note) => <p className="muted" key={note}>{note}</p>)}</div>}
+              {financialKpiTrend && <div className="report-block"><h4>Monthly KPI trend <small>{financialKpiTrend.start_date} to {financialKpiTrend.end_date}</small></h4><div className="report-export-actions"><button type="button" className="button button-ghost" disabled={financialKpiTrendExportBusy} onClick={() => exportFinancialKpiTrend("xlsx")}>{financialKpiTrendExportBusy ? "Exporting…" : "Export Excel"}</button><button type="button" className="button button-ghost" disabled={financialKpiTrendExportBusy} onClick={() => exportFinancialKpiTrend("pdf")}>Export PDF</button></div><div className="kpi-trend-chart" role="img" aria-label="Monthly income and expenses comparison chart"><div className="kpi-trend-legend"><span><i className="income-key" />Income</span><span><i className="expense-key" />Expenses</span></div>{financialKpiTrend.periods.map((period) => { const income = Math.max(0, Number(period.income) || 0); const expenses = Math.max(0, Number(period.expenses) || 0); const ceiling = Math.max(1, ...financialKpiTrend.periods.flatMap((point) => [Number(point.income) || 0, Number(point.expenses) || 0])); return <div className="kpi-trend-month" key={period.label}><div className="kpi-trend-bars"><div className="kpi-trend-bar income-bar" style={{ height: `${Math.max(2, income / ceiling * 100)}%` }} title={`Income: ${period.income}`} /><div className="kpi-trend-bar expense-bar" style={{ height: `${Math.max(2, expenses / ceiling * 100)}%` }} title={`Expenses: ${period.expenses}`} /></div><small>{period.label}</small></div>; })}</div><div className="table-wrap"><table><thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net profit</th><th>Net margin %</th><th>Expense / income %</th><th>Liabilities / assets %</th><th>Equity / assets %</th><th>Return on avg. assets %</th></tr></thead><tbody>{financialKpiTrend.periods.map((period) => <tr key={period.label}><td>{period.label}</td><td>{period.income}</td><td>{period.expenses}</td><td>{period.net_profit}</td><td>{period.metrics.net_profit_margin ?? "N/A"}</td><td>{period.metrics.expense_to_income ?? "N/A"}</td><td>{period.metrics.liabilities_to_assets ?? "N/A"}</td><td>{period.metrics.equity_to_assets ?? "N/A"}</td><td>{period.metrics.return_on_average_assets ?? "N/A"}</td></tr>)}</tbody></table></div>{financialKpiTrend.notes.map((note) => <p className="muted" key={note}>{note}</p>)}</div>}
               <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeFinancialKpisBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadComparativeFinancialKpis}>{comparativeFinancialKpisBusy ? "Comparing KPIs…" : "Compare KPIs with previous period"}</button></div>
               {comparativeFinancialKpis && <div className="report-block"><h4>Comparative Financial KPIs <small>{comparativeFinancialKpis.current_period.start_date} to {comparativeFinancialKpis.current_period.end_date} vs {comparativeFinancialKpis.previous_period.start_date} to {comparativeFinancialKpis.previous_period.end_date}</small></h4><div className="table-wrap"><table><thead><tr><th>Indicator</th><th>Current %</th><th>Previous %</th><th>Variance (pp)</th><th>Variance %</th></tr></thead><tbody>{([
                 ["Net profit margin", comparativeFinancialKpis.metrics.net_profit_margin],
