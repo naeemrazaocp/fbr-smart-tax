@@ -354,3 +354,8 @@ Added current-versus-previous equal-length period comparison to the Financial Re
 ### Phase 1.41 — Comparative Balance Sheet
 
 Added a year-over-year Balance Sheet comparison at the selected as-of date against the same calendar date one year earlier. Includes Assets, Liabilities, Equity and account-level balances with absolute and percentage variance. Leap-day dates map to February 28 in the prior non-leap year; zero prior balances have no percentage variance. Tenant-scoped, posted-entry-only and read-only. See [Financial Reporting Center](docs/financial-reporting-center.md#comparative-balance-sheet--phase-141).
+
+
+### Phase 1.55 — Monthly Financial KPI Trend Chart
+
+The Financial KPI dashboard now visualizes the monthly income and expenses series returned by the Phase 1.54 trend endpoint. The grouped column chart scales both series against a shared range, provides accessible chart labeling and per-bar values on hover, and retains the detailed monthly KPI table for exact figures. This is a read-only management visualization; it does not alter accounting data or change the underlying KPI calculations.
