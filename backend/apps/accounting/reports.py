@@ -261,6 +261,83 @@ class CashFlowStatementView(TenantReportView):
         })
 
 
+class CashFlowTrendView(TenantReportView):
+    """Return a bounded monthly cash-flow series using the cash-flow statement rules."""
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for the monthly Cash Flow Trend.")
+        month_cursor = start.replace(day=1)
+        last_month = end.replace(day=1)
+        month_count = (last_month.year - month_cursor.year) * 12 + last_month.month - month_cursor.month + 1
+        if month_count > 24:
+            raise ValidationError("Monthly Cash Flow Trend is limited to 24 calendar months.")
+        tenant = self.get_tenant()
+        cash_ids = list(Account.objects.filter(
+            tenant=tenant, is_active=True, is_cash_account=True,
+        ).values_list("id", flat=True))
+        if not cash_ids:
+            raise ValidationError("Mark at least one Chart of Accounts record as a cash/bank account first.")
+        opening_data = JournalLine.objects.filter(
+            entry__tenant=tenant, entry__status=JournalEntry.Status.POSTED,
+            account_id__in=cash_ids, entry__entry_date__lt=start,
+        ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
+        running_cash = (opening_data["debit"] or ZERO) - (opening_data["credit"] or ZERO)
+        entries = JournalEntry.objects.filter(
+            tenant=tenant, status=JournalEntry.Status.POSTED,
+            entry_date__gte=start, entry_date__lte=end,
+        ).prefetch_related("lines__account").order_by("entry_date", "id")
+        by_month = defaultdict(lambda: {
+            "operating": ZERO, "investing": ZERO, "financing": ZERO, "unclassified": ZERO,
+        })
+        for entry in entries:
+            lines = list(entry.lines.all())
+            cash_delta = sum(
+                (line.debit - line.credit for line in lines if line.account_id in cash_ids), ZERO,
+            )
+            if cash_delta == ZERO:
+                continue
+            categories = {
+                line.account.cash_flow_category
+                for line in lines
+                if line.account_id not in cash_ids and line.account.cash_flow_category
+            }
+            key = next(iter(categories)) if len(categories) == 1 else "unclassified"
+            by_month[entry.entry_date.replace(day=1)][key] += cash_delta
+        periods = []
+        while month_cursor <= last_month:
+            month_end = (month_cursor.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+            covered_start = max(start, month_cursor)
+            covered_end = min(end, month_end)
+            amounts = by_month[month_cursor]
+            operating = amounts["operating"]
+            investing = amounts["investing"]
+            financing = amounts["financing"]
+            unclassified = amounts["unclassified"]
+            net_change = operating + investing + financing + unclassified
+            closing_cash = running_cash + net_change
+            periods.append({
+                "label": month_cursor.strftime("%b %Y"),
+                "start_date": covered_start.isoformat(),
+                "end_date": covered_end.isoformat(),
+                "opening_cash_and_bank": f"{running_cash:.2f}",
+                "operating_cash_flow": f"{operating:.2f}",
+                "investing_cash_flow": f"{investing:.2f}",
+                "financing_cash_flow": f"{financing:.2f}",
+                "unclassified_cash_flow": f"{unclassified:.2f}",
+                "net_change_in_cash": f"{net_change:.2f}",
+                "closing_cash_and_bank": f"{closing_cash:.2f}",
+            })
+            running_cash = closing_cash
+            month_cursor = (month_cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return Response({
+            "start_date": start.isoformat(), "end_date": end.isoformat(),
+            "period_count": len(periods), "periods": periods,
+            "classification_note": "Cash movement is assigned when all non-cash journal lines share one cash-flow category. Mixed or untagged counterpart lines are reported as unclassified.",
+            "posted_entries_only": True,
+        })
+
+
 
 class TrialBalanceMovementView(TenantReportView):
     """Show opening balances, period movements and closing balances for each active account."""
