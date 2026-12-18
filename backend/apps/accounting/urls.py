@@ -1,5 +1,5 @@
 from django.urls import path
-from .reports import FinancialKpiTrendView, ComparativeFinancialKpiRatiosView, FinancialKpiRatiosView, ComparativeTrialBalanceView, TrialBalanceMovementView, ComparativeCashFlowView, ComparativeBalanceSheetView, ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
+from .reports import CashFlowTrendView, FinancialKpiTrendView, ComparativeFinancialKpiRatiosView, FinancialKpiRatiosView, ComparativeTrialBalanceView, TrialBalanceMovementView, ComparativeCashFlowView, ComparativeBalanceSheetView, ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
 from .operations import FinancialKpiTrendExportView, FinancialKpiRatiosExportView, ComparativeFinancialReportsExportView, ComparativeTrialBalanceExportView, TrialBalanceMovementExportView, FinancialStatementsDocumentExportView, GeneralLedgerDocumentExportView, AccountLedgerDocumentExportView, AccountLedgerExportView, GeneralLedgerExportView, AccountingAuditTrailExportView, AccountingAuditTrailView, FiscalYearCloseView, OpeningBalanceView, ReverseJournalView, TrialBalanceExportView
 from .views import (
     AccountGroupListCreateView, AccountListCreateView, AccountingPeriodListCreateView,
@@ -42,6 +42,7 @@ urlpatterns = [
     path("reports/trial-balance-movement/", TrialBalanceMovementView.as_view(), name="trial-balance-movement"),
     path("reports/balance-sheet/", BalanceSheetView.as_view(), name="balance-sheet"),
     path("reports/cash-flow/", CashFlowStatementView.as_view(), name="cash-flow-statement"),
+    path("reports/cash-flow-trend/", CashFlowTrendView.as_view(), name="cash-flow-trend"),
     path("reports/document-export/", FinancialStatementsDocumentExportView.as_view(), name="financial-statements-document-export"),
     path("journals/<int:entry_id>/", JournalEntryDetailView.as_view(), name="journal-entry-detail"),
     path("journals/<int:entry_id>/post/", JournalEntryPostView.as_view(), name="journal-entry-post"),
