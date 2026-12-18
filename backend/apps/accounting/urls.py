@@ -22,6 +22,7 @@ urlpatterns = [
     path("reports/comparative-trial-balance/export/", ComparativeTrialBalanceExportView.as_view(), name="comparative-trial-balance-export"),
     path("reports/comparative-financial-reports/export/", ComparativeFinancialReportsExportView.as_view(), name="comparative-financial-reports-export"),
     path("reports/financial-kpi-ratios/export/", FinancialKpiRatiosExportView.as_view(), name="financial-kpi-ratios-export"),
+    path("reports/financial-kpi-trend/export/", FinancialKpiTrendExportView.as_view(), name="financial-kpi-trend-export"),
     path("trial-balance/", TrialBalanceView.as_view(), name="trial-balance"),
     path("opening-balances/", OpeningBalanceView.as_view(), name="opening-balances"),
     path("fiscal-years/<int:fiscal_year_id>/close/", FiscalYearCloseView.as_view(), name="fiscal-year-close"),
