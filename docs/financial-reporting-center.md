@@ -271,3 +271,8 @@ After loading the monthly cash flow trend, the Financial Reporting Center displa
 ## Monthly cash flow trend summary — Phase 1.60
 
 The monthly cash flow trend now includes period-level summary figures: summed operating, investing, financing, unclassified and net cash movements, plus the final month's closing cash/bank balance. Movement totals are calculated from the loaded monthly periods; the ending balance is taken from the last covered month and is not summed. The summary uses the same tenant-scoped, posted-entry-only trend response and does not change accounting records or calculations.
+
+
+## Month-over-month cash flow movement analysis — Phase 1.61
+
+The monthly cash flow trend now includes a read-only analysis table comparing each month's net cash movement with the immediately preceding month. It displays the current net movement, absolute change, and percentage change. The first month has no comparison; percentage change is N/A when the previous month's net movement is zero. Otherwise, percentage change is calculated as the movement difference divided by the absolute previous-month movement. The analysis uses the existing tenant-scoped, posted-entry-only trend response and does not change accounting records.
