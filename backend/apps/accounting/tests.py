@@ -1063,6 +1063,60 @@ class AccountingApiTests(TestCase):
         forbidden = self.client.get(url, {"as_of_date": "2026-12-16"})
         self.assertEqual(forbidden.status_code, 403)
 
+
+    def test_monthly_cash_flow_trend_tracks_opening_and_closing_cash_and_limits_range(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4350", name="Trend Cash Income", account_type="income")
+        income = Account.objects.create(tenant=self.tenant, group=income_group, code="4351", name="Trend Cash Sales", account_type="income", cash_flow_category="operating")
+        expense_group = AccountGroup.objects.create(tenant=self.tenant, code="5350", name="Trend Cash Expenses", account_type="expense")
+        expense = Account.objects.create(tenant=self.tenant, group=expense_group, code="5351", name="Trend Cash Expense", account_type="expense", cash_flow_category="operating")
+
+        def post_entry(number, entry_date, cash_debit, cash_credit, counterpart, status=JournalEntry.Status.POSTED):
+            entry = JournalEntry.objects.create(
+                tenant=self.tenant, fiscal_year=self.year, period=self.period,
+                entry_number=number, entry_date=entry_date, narration=number,
+                created_by=self.user, status=status,
+            )
+            if cash_debit:
+                JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal(cash_debit))
+            if cash_credit:
+                JournalLine.objects.create(entry=entry, account=self.cash, credit=Decimal(cash_credit))
+            amount = Decimal(cash_debit or cash_credit)
+            JournalLine.objects.create(
+                entry=entry, account=counterpart,
+                debit=amount if cash_credit else Decimal("0.00"),
+                credit=amount if cash_debit else Decimal("0.00"),
+            )
+            return entry
+
+        post_entry("CFT-OPEN", date(2026, 11, 10), "500.00", None, self.capital)
+        post_entry("CFT-NOV", date(2026, 11, 20), "100.00", None, income)
+        post_entry("CFT-DEC", date(2026, 12, 12), None, "30.00", expense)
+        post_entry("CFT-JAN", date(2027, 1, 5), "50.00", None, income)
+        post_entry("CFT-DRAFT", date(2026, 12, 15), "900.00", None, income, JournalEntry.Status.DRAFT)
+
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/cash-flow-trend/"
+        response = self.client.get(url, {"start_date": "2026-11-15", "end_date": "2027-01-10"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["period_count"], 3)
+        nov, dec, jan = response.data["periods"]
+        self.assertEqual((nov["start_date"], nov["end_date"]), ("2026-11-15", "2026-11-30"))
+        self.assertEqual(nov["opening_cash_and_bank"], "500.00")
+        self.assertEqual(nov["operating_cash_flow"], "100.00")
+        self.assertEqual(nov["closing_cash_and_bank"], "600.00")
+        self.assertEqual(dec["opening_cash_and_bank"], "600.00")
+        self.assertEqual(dec["operating_cash_flow"], "-30.00")
+        self.assertEqual(dec["closing_cash_and_bank"], "570.00")
+        self.assertEqual(jan["start_date"], "2027-01-01")
+        self.assertEqual(jan["end_date"], "2027-01-10")
+        self.assertEqual(jan["opening_cash_and_bank"], "570.00")
+        self.assertEqual(jan["closing_cash_and_bank"], "620.00")
+        self.assertTrue(response.data["posted_entries_only"])
+
+        too_long = self.client.get(url, {"start_date": "2024-01-01", "end_date": "2026-12-31"})
+        self.assertEqual(too_long.status_code, 400)
+        missing_dates = self.client.get(url, {"start_date": "2026-11-15"})
+        self.assertEqual(missing_dates.status_code, 400)
+
     def test_comparative_cash_flow_compares_equal_length_periods(self):
         income_group = AccountGroup.objects.create(tenant=self.tenant, code='4300', name='Cash Sales', account_type='income')
         income = Account.objects.create(tenant=self.tenant, group=income_group, code='4301', name='Cash Sales', account_type='income', cash_flow_category='operating')
