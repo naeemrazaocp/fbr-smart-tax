@@ -374,3 +374,8 @@ Added a tenant-scoped monthly cash flow trend API and Financial Reporting Center
 ### Phase 1.58 — Monthly Cash Flow Trend Export
 
 Added formatted Excel and landscape PDF downloads for the monthly cash flow trend, including opening/closing balances, all cash-flow categories, unclassified movements and net change. Existing date-range and tenant access restrictions apply; only posted entries are included. This management report is not a statutory IAS 7 statement or filing.
+
+
+### Phase 1.59 — Monthly Cash Flow Trend Chart
+
+The Financial Reporting Center now visualizes monthly operating, investing, financing, unclassified, and net cash movements in a grouped chart. Positive and negative values appear on opposite sides of a shared zero baseline; hover labels expose category values. The existing monthly detail table and Excel/PDF exports remain available. This is a read-only management visualization, not a statutory IAS 7 statement.
