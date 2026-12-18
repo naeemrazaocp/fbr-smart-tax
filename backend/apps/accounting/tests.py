@@ -1117,6 +1117,53 @@ class AccountingApiTests(TestCase):
         missing_dates = self.client.get(url, {"start_date": "2026-11-15"})
         self.assertEqual(missing_dates.status_code, 400)
 
+
+    def test_monthly_cash_flow_trend_export_excel_pdf_validation_and_tenant_scope(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        group = AccountGroup.objects.create(tenant=self.tenant, code="4360", name="Trend Export Income", account_type="income")
+        income = Account.objects.create(
+            tenant=self.tenant, group=group, code="4361", name="Trend Export Sales",
+            account_type="income", cash_flow_category="operating",
+        )
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="CFT-EXPORT", entry_date=date(2026, 12, 8),
+            narration="Cash flow trend export test", created_by=self.user,
+            status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("125.00"))
+        JournalLine.objects.create(entry=entry, account=income, credit=Decimal("125.00"))
+
+        base = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/cash-flow-trend/export/"
+        params = {"start_date": "2026-12-01", "end_date": "2026-12-31"}
+        excel = self.client.get(base, {**params, "export_format": "xlsx"})
+        self.assertEqual(excel.status_code, 200, getattr(excel, "data", None))
+        self.assertIn("spreadsheetml", excel["Content-Type"])
+        self.assertIn("monthly-cash-flow-trend.xlsx", excel["Content-Disposition"])
+        sheet = load_workbook(BytesIO(excel.content), data_only=True)["Monthly Cash Flow"]
+        self.assertEqual(sheet["A1"].value, "Monthly Cash Flow Trend")
+        self.assertEqual(sheet["A2"].value, "Month")
+        self.assertEqual(sheet["E3"].value, 125)
+
+        pdf = self.client.get(base, {**params, "export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertIn("monthly-cash-flow-trend.pdf", pdf["Content-Disposition"])
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+
+        invalid = self.client.get(base, {**params, "export_format": "csv"})
+        self.assertEqual(invalid.status_code, 400)
+        missing_dates = self.client.get(base, {"start_date": "2026-12-01"})
+        self.assertEqual(missing_dates.status_code, 400)
+        too_long = self.client.get(base, {"start_date": "2024-01-01", "end_date": "2026-12-31"})
+        self.assertEqual(too_long.status_code, 400)
+
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(base, {**params, "export_format": "xlsx"})
+        self.assertEqual(forbidden.status_code, 403)
+
     def test_comparative_cash_flow_compares_equal_length_periods(self):
         income_group = AccountGroup.objects.create(tenant=self.tenant, code='4300', name='Cash Sales', account_type='income')
         income = Account.objects.create(tenant=self.tenant, group=income_group, code='4301', name='Cash Sales', account_type='income', cash_flow_category='operating')
