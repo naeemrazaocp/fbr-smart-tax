@@ -291,3 +291,9 @@ footer span { text-align: right; }
 .cash-flow-trend-bar.positive { transform: translateY(-50%); border-radius: 3px 3px 0 0; }
 .cash-flow-trend-bar.negative { transform: translateY(50%); border-radius: 0 0 3px 3px; }
 .cash-flow-trend-month small { color: #64748b; font-size: 10px; white-space: nowrap; }
+
+
+/* Phase 1.60 — cash flow trend period summary */
+.cash-flow-trend-summary { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); margin: 12px 0 16px; }
+.cash-flow-trend-summary > div { min-width: 0; }
+.cash-flow-trend-summary strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
