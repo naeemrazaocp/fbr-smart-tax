@@ -261,3 +261,8 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/cash-flow-trend/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
 
 Use `export_format=pdf` for PDF. Both dates are required; the same 24-calendar-month limit applies. Exports include opening/closing cash and bank, operating, investing, financing, unclassified and net movements for each covered month, plus the classification note. Data is tenant-scoped and based only on posted entries. These are management reports, not a statutory IAS 7 statement or filing.
+
+
+## Monthly cash flow trend chart — Phase 1.59
+
+After loading the monthly cash flow trend, the Financial Reporting Center displays a grouped chart for operating, investing, financing, unclassified, and net cash movements. Positive and negative values are plotted on opposite sides of a shared zero baseline so outflows remain visually distinct from inflows. Hovering a bar reveals its category and value. The chart complements the detailed table and Excel/PDF exports; it is read-only and uses the same tenant-scoped, posted-entry-only API data. It is a management visualization, not a statutory IAS 7 statement.
