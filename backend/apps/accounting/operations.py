@@ -1346,6 +1346,90 @@ class FinancialKpiTrendExportView(APIView):
         raise ValidationError("export_format must be xlsx or pdf.")
 
 
+class CashFlowTrendExportView(APIView):
+    """Export the selected monthly cash-flow trend for the active tenant."""
+    permission_classes = [IsActiveAccountingMember]
+
+    def get(self, request, tenant_id):
+        from .reports import CashFlowTrendView
+        view = CashFlowTrendView()
+        view.kwargs = {"tenant_id": tenant_id}
+        report = view.get(request, tenant_id).data
+        headers = [
+            "Month", "Period start", "Period end", "Opening cash and bank",
+            "Operating cash flow", "Investing cash flow", "Financing cash flow",
+            "Unclassified cash flow", "Net change in cash", "Closing cash and bank",
+        ]
+        amount_keys = [
+            "opening_cash_and_bank", "operating_cash_flow", "investing_cash_flow",
+            "financing_cash_flow", "unclassified_cash_flow", "net_change_in_cash",
+            "closing_cash_and_bank",
+        ]
+        rows = []
+        for period in report["periods"]:
+            rows.append([
+                period["label"], period["start_date"], period["end_date"],
+                *[float(Decimal(period[key])) for key in amount_keys],
+            ])
+        fmt = request.query_params.get("export_format", "xlsx").lower()
+        if fmt == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Monthly Cash Flow"
+            sheet.append(["Monthly Cash Flow Trend", f'{report["start_date"]} to {report["end_date"]}'])
+            sheet.append(headers)
+            for row in rows:
+                sheet.append(row)
+            for cell in sheet[2]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="183153")
+            for row in sheet.iter_rows(min_row=3, max_row=2 + len(rows), min_col=4, max_col=10):
+                for cell in row:
+                    cell.number_format = '#,##0.00;[Red](#,##0.00)'
+            for column in sheet.columns:
+                letter = get_column_letter(column[0].column)
+                sheet.column_dimensions[letter].width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 30)
+            sheet.freeze_panes = "A3"
+            sheet.append([])
+            sheet.append(["Classification note", report["classification_note"]])
+            output = BytesIO()
+            workbook.save(output)
+            response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            response["Content-Disposition"] = 'attachment; filename="monthly-cash-flow-trend.xlsx"'
+            return response
+        if fmt == "pdf":
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A3, landscape
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+            from xml.sax.saxutils import escape
+            output = BytesIO()
+            styles = getSampleStyleSheet()
+            data = [[Paragraph(escape(value), styles["BodyText"]) for value in headers]]
+            data.extend([[Paragraph(escape(str(value)), styles["BodyText"]) for value in row] for row in rows])
+            table = Table(data, repeatRows=1, colWidths=[62, 68, 68, 78, 78, 78, 78, 78, 78, 78])
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+                ("FONTSIZE", (0, 0), (-1, -1), 6),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            title = f'Monthly Cash Flow Trend: {report["start_date"]} to {report["end_date"]}'
+            SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=18, rightMargin=18).build([
+                Paragraph(escape(title), styles["Title"]), Spacer(1, 10), table,
+                Spacer(1, 10), Paragraph(escape(report["classification_note"]), styles["BodyText"]),
+                Paragraph("Posted journal entries only. Management report; not a statutory IAS 7 statement.", styles["BodyText"]),
+            ])
+            response = HttpResponse(output.getvalue(), content_type="application/pdf")
+            response["Content-Disposition"] = 'attachment; filename="monthly-cash-flow-trend.pdf"'
+            return response
+        raise ValidationError("export_format must be xlsx or pdf.")
+
+
 class FinancialKpiRatiosExportView(APIView):
     """Export selected-period financial KPI ratios and calculation inputs."""
     permission_classes = [IsActiveAccountingMember]
