@@ -158,6 +158,7 @@ function App() {
   const [cashFlowReport, setCashFlowReport] = useState<CashFlowReport | null>(null);
   const [cashFlowTrend, setCashFlowTrend] = useState<CashFlowTrend | null>(null);
   const [cashFlowTrendBusy, setCashFlowTrendBusy] = useState(false);
+  const [cashFlowTrendExportBusy, setCashFlowTrendExportBusy] = useState(false);
   const [reportsBusy, setReportsBusy] = useState(false);
   const [financialStatementsExportBusy, setFinancialStatementsExportBusy] = useState(false);
   const [comparativeProfitLoss, setComparativeProfitLoss] = useState<ComparativeProfitLoss | null>(null);
@@ -427,6 +428,34 @@ function App() {
       setNotice("Monthly cash flow trend loaded using posted journal entries.");
     } catch (e) { reportError(e); }
     finally { setCashFlowTrendBusy(false); }
+  }
+
+
+  async function exportCashFlowTrend(format: "xlsx" | "pdf") {
+    if (!tokens || !selected || !cashFlowTrend || !reportStartDate || !reportEndDate) return;
+    setCashFlowTrendExportBusy(true); setError(""); setNotice("");
+    const params = new URLSearchParams({ start_date: reportStartDate, end_date: reportEndDate, export_format: format });
+    const path = `/tenants/${selected.tenant.id}/accounting/reports/cash-flow-trend/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) throw new Error(await response.text() || `Monthly cash flow trend ${format.toUpperCase()} export failed`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `monthly-cash-flow-trend.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Monthly cash flow trend ${format.toUpperCase()} downloaded.`);
+    } catch (e) { reportError(e); }
+    finally { setCashFlowTrendExportBusy(false); }
   }
 
   async function loadComparativeProfitLoss() {
@@ -1176,7 +1205,7 @@ function App() {
             {!profitLossReport && !balanceSheetReport && !cashFlowReport ? <p className="empty-state">Choose a reporting period and generate the Profit & Loss, Balance Sheet, and Cash Flow reports. Reports include posted journal entries only.</p> : <>
               {profitLossReport && <div className="report-block"><h3>Profit & Loss</h3><div className="report-kpis"><div><small>Total income</small><strong>{profitLossReport.total_income}</strong></div><div><small>Total expenses</small><strong>{profitLossReport.total_expenses}</strong></div><div><small>Net profit</small><strong>{profitLossReport.net_profit}</strong></div></div><div className="report-columns"><div><h4>Income accounts</h4>{profitLossReport.income.length ? profitLossReport.income.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No income activity.</p>}</div><div><h4>Expense accounts</h4>{profitLossReport.expenses.length ? profitLossReport.expenses.map((row) => <p key={row.code}><span>{row.code} · {row.name}</span><strong>{row.amount}</strong></p>) : <p className="muted">No expense activity.</p>}</div></div></div>}
               {balanceSheetReport && <div className="report-block"><h3>Balance Sheet <small>As of {reportEndDate}</small></h3><div className="report-kpis"><div><small>Total assets</small><strong>{balanceSheetReport.total_assets}</strong></div><div><small>Liabilities</small><strong>{balanceSheetReport.total_liabilities}</strong></div><div><small>Equity + earnings</small><strong>{balanceSheetReport.total_liabilities_and_equity}</strong></div></div><p><span className={balanceSheetReport.is_balanced ? "member-status active" : "member-status inactive"}>{balanceSheetReport.is_balanced ? "Balanced" : "Out of balance"}</span></p></div>}
-              {cashFlowReport && <div className="report-block"><h3>Cash Flow</h3><div className="report-kpis"><div><small>Opening cash / bank</small><strong>{cashFlowReport.opening_cash_and_bank}</strong></div><div><small>Net change</small><strong>{cashFlowReport.net_change_in_cash}</strong></div><div><small>Closing cash / bank</small><strong>{cashFlowReport.closing_cash_and_bank}</strong></div></div><div className="report-export-actions"><button type="button" className="button button-ghost" disabled={cashFlowTrendBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadCashFlowTrend}>{cashFlowTrendBusy ? "Loading monthly cash flow…" : "Load monthly cash flow trend"}</button></div>{cashFlowTrend && <div className="report-block"><h4>Monthly cash flow trend <small>{cashFlowTrend.start_date} to {cashFlowTrend.end_date}</small></h4><div className="table-wrap"><table><thead><tr><th>Month</th><th>Opening cash</th><th>Operating</th><th>Investing</th><th>Financing</th><th>Unclassified</th><th>Net change</th><th>Closing cash</th></tr></thead><tbody>{cashFlowTrend.periods.map((period) => <tr key={period.label}><td>{period.label}</td><td>{period.opening_cash_and_bank}</td><td>{period.operating_cash_flow}</td><td>{period.investing_cash_flow}</td><td>{period.financing_cash_flow}</td><td>{period.unclassified_cash_flow}</td><td>{period.net_change_in_cash}</td><td>{period.closing_cash_and_bank}</td></tr>)}</tbody></table></div><p className="muted">{cashFlowTrend.classification_note}</p></div>}<div className="cash-flow-rows"><p><span>Operating</span><strong>{cashFlowReport.operating_cash_flow}</strong></p><p><span>Investing</span><strong>{cashFlowReport.investing_cash_flow}</strong></p><p><span>Financing</span><strong>{cashFlowReport.financing_cash_flow}</strong></p><p><span>Unclassified</span><strong>{cashFlowReport.unclassified_cash_flow}</strong></p></div><p className="muted">{cashFlowReport.classification_note}</p></div>}
+              {cashFlowReport && <div className="report-block"><h3>Cash Flow</h3><div className="report-kpis"><div><small>Opening cash / bank</small><strong>{cashFlowReport.opening_cash_and_bank}</strong></div><div><small>Net change</small><strong>{cashFlowReport.net_change_in_cash}</strong></div><div><small>Closing cash / bank</small><strong>{cashFlowReport.closing_cash_and_bank}</strong></div></div><div className="report-export-actions"><button type="button" className="button button-ghost" disabled={cashFlowTrendBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadCashFlowTrend}>{cashFlowTrendBusy ? "Loading monthly cash flow…" : "Load monthly cash flow trend"}</button></div>{cashFlowTrend && <div className="report-block"><h4>Monthly cash flow trend <small>{cashFlowTrend.start_date} to {cashFlowTrend.end_date}</small></h4><div className="report-export-actions"><button type="button" className="button button-ghost" disabled={cashFlowTrendExportBusy} onClick={() => exportCashFlowTrend("xlsx")}>{cashFlowTrendExportBusy ? "Exporting…" : "Export Excel"}</button><button type="button" className="button button-ghost" disabled={cashFlowTrendExportBusy} onClick={() => exportCashFlowTrend("pdf")}>Export PDF</button></div><div className="table-wrap"><table><thead><tr><th>Month</th><th>Opening cash</th><th>Operating</th><th>Investing</th><th>Financing</th><th>Unclassified</th><th>Net change</th><th>Closing cash</th></tr></thead><tbody>{cashFlowTrend.periods.map((period) => <tr key={period.label}><td>{period.label}</td><td>{period.opening_cash_and_bank}</td><td>{period.operating_cash_flow}</td><td>{period.investing_cash_flow}</td><td>{period.financing_cash_flow}</td><td>{period.unclassified_cash_flow}</td><td>{period.net_change_in_cash}</td><td>{period.closing_cash_and_bank}</td></tr>)}</tbody></table></div><p className="muted">{cashFlowTrend.classification_note}</p></div>}<div className="cash-flow-rows"><p><span>Operating</span><strong>{cashFlowReport.operating_cash_flow}</strong></p><p><span>Investing</span><strong>{cashFlowReport.investing_cash_flow}</strong></p><p><span>Financing</span><strong>{cashFlowReport.financing_cash_flow}</strong></p><p><span>Unclassified</span><strong>{cashFlowReport.unclassified_cash_flow}</strong></p></div><p className="muted">{cashFlowReport.classification_note}</p></div>}
               <p className="muted">Management reports only. Cash-flow classification depends on the categories assigned to counterpart GL accounts; unclassified amounts are shown separately.</p>
             </>}
           </section>
