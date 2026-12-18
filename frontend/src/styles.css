@@ -260,3 +260,16 @@ footer span { text-align: right; }
 .financial-kpi-dashboard .table-wrap { margin-top: 14px; }
 @media (max-width: 1050px) { .financial-kpi-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .financial-kpi-cards { grid-template-columns: 1fr; } .financial-kpi-dashboard .panel-heading { align-items: flex-start; } }
+
+
+/* Phase 1.55 — monthly financial KPI trend chart */
+.kpi-trend-chart { display: flex; align-items: stretch; gap: 10px; min-height: 190px; overflow-x: auto; padding: 14px 12px 8px; margin: 12px 0 18px; border: 1px solid #e5eaf1; border-radius: 12px; background: #fbfcfe; }
+.kpi-trend-legend { display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; min-width: 82px; color: #526174; font-size: 11px; }
+.kpi-trend-legend span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.kpi-trend-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
+.income-key, .income-bar { background: #2878c7; }
+.expense-key, .expense-bar { background: #e29a42; }
+.kpi-trend-month { display: flex; flex: 1 0 54px; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; }
+.kpi-trend-bars { display: flex; align-items: flex-end; justify-content: center; gap: 5px; width: 100%; height: 142px; border-bottom: 1px solid #cbd5e1; }
+.kpi-trend-bar { width: min(24px, 38%); min-height: 2px; border-radius: 5px 5px 0 0; }
+.kpi-trend-month small { color: #64748b; font-size: 10px; white-space: nowrap; }
