@@ -19,6 +19,14 @@ type ComparativeFinancialKpiRatios = {
   percentage_note: string;
   notes: string[];
 };
+type FinancialKpiTrend = {
+  start_date: string; end_date: string; period_count: number;
+  periods: { label: string; start_date: string; end_date: string;
+    metrics: Record<"net_profit_margin" | "expense_to_income" | "liabilities_to_assets" | "equity_to_assets" | "return_on_average_assets", string | null>;
+    income: string; expenses: string; net_profit: string;
+  }[];
+  notes: string[];
+};
 type FinancialKpiRatios = {
   period: { start_date: string; end_date: string };
   totals: { income: string; expenses: string; net_profit: string; opening_assets: string; closing_assets: string; liabilities: string; equity_including_earnings: string };
@@ -156,6 +164,8 @@ function App() {
   const [financialKpisBusy, setFinancialKpisBusy] = useState(false);
   const [comparativeFinancialKpis, setComparativeFinancialKpis] = useState<ComparativeFinancialKpiRatios | null>(null);
   const [comparativeFinancialKpisBusy, setComparativeFinancialKpisBusy] = useState(false);
+  const [financialKpiTrend, setFinancialKpiTrend] = useState<FinancialKpiTrend | null>(null);
+  const [financialKpiTrendBusy, setFinancialKpiTrendBusy] = useState(false);
   const [trialBalanceStartDate, setTrialBalanceStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [trialBalanceEndDate, setTrialBalanceEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [trialBalanceExportBusy, setTrialBalanceExportBusy] = useState(false);
@@ -575,6 +585,19 @@ function App() {
       setNotice("Financial KPI dashboard refreshed using posted journal entries.");
     } catch (e) { reportError(e); }
     finally { setFinancialKpisBusy(false); }
+  }
+
+  async function loadFinancialKpiTrend() {
+    if (!tokens || !selected || !reportStartDate || !reportEndDate) return;
+    if (reportStartDate > reportEndDate) { setError("Report start date cannot be after the end date."); setNotice(""); return; }
+    setFinancialKpiTrendBusy(true); setError(""); setNotice("");
+    try {
+      const params = new URLSearchParams({ start_date: reportStartDate, end_date: reportEndDate });
+      const result = await api<FinancialKpiTrend>(`/tenants/${selected.tenant.id}/accounting/reports/financial-kpi-trend/?${params.toString()}`, tokens.access);
+      setFinancialKpiTrend(result);
+      setNotice("Monthly financial KPI trend loaded.");
+    } catch (e) { reportError(e); }
+    finally { setFinancialKpiTrendBusy(false); }
   }
 
   async function loadComparativeFinancialKpis() {
@@ -1075,6 +1098,8 @@ function App() {
                 <p className="muted">Income: {financialKpis.totals.income} · Expenses: {financialKpis.totals.expenses} · Net profit: {financialKpis.totals.net_profit} · Closing assets: {financialKpis.totals.closing_assets}</p>
                 {financialKpis.notes.map((note) => <p className="muted" key={note}>{note}</p>)}
               </>}
+              <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={financialKpiTrendBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadFinancialKpiTrend}>{financialKpiTrendBusy ? "Loading monthly trend…" : "Load monthly KPI trend"}</button></div>
+              {financialKpiTrend && <div className="report-block"><h4>Monthly KPI trend <small>{financialKpiTrend.start_date} to {financialKpiTrend.end_date}</small></h4><div className="table-wrap"><table><thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net profit</th><th>Net margin %</th><th>Expense / income %</th><th>Liabilities / assets %</th><th>Equity / assets %</th><th>Return on avg. assets %</th></tr></thead><tbody>{financialKpiTrend.periods.map((period) => <tr key={period.label}><td>{period.label}</td><td>{period.income}</td><td>{period.expenses}</td><td>{period.net_profit}</td><td>{period.metrics.net_profit_margin ?? "N/A"}</td><td>{period.metrics.expense_to_income ?? "N/A"}</td><td>{period.metrics.liabilities_to_assets ?? "N/A"}</td><td>{period.metrics.equity_to_assets ?? "N/A"}</td><td>{period.metrics.return_on_average_assets ?? "N/A"}</td></tr>)}</tbody></table></div>{financialKpiTrend.notes.map((note) => <p className="muted" key={note}>{note}</p>)}</div>}
               <div className="report-export-actions"><button type="button" className="button button-ghost" disabled={comparativeFinancialKpisBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadComparativeFinancialKpis}>{comparativeFinancialKpisBusy ? "Comparing KPIs…" : "Compare KPIs with previous period"}</button></div>
               {comparativeFinancialKpis && <div className="report-block"><h4>Comparative Financial KPIs <small>{comparativeFinancialKpis.current_period.start_date} to {comparativeFinancialKpis.current_period.end_date} vs {comparativeFinancialKpis.previous_period.start_date} to {comparativeFinancialKpis.previous_period.end_date}</small></h4><div className="table-wrap"><table><thead><tr><th>Indicator</th><th>Current %</th><th>Previous %</th><th>Variance (pp)</th><th>Variance %</th></tr></thead><tbody>{([
                 ["Net profit margin", comparativeFinancialKpis.metrics.net_profit_margin],
