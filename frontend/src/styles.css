@@ -288,6 +288,6 @@ footer span { text-align: right; }
 .cash-flow-trend-month { display: flex; flex: 1 0 58px; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; }
 .cash-flow-trend-bars { display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; height: 160px; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; background: linear-gradient(to bottom, transparent 49.7%, #cbd5e1 49.7%, #cbd5e1 50.3%, transparent 50.3%); }
 .cash-flow-trend-bar { width: min(13px, 18%); min-height: 0; border-radius: 3px 3px 0 0; align-self: center; }
-.cash-flow-trend-bar.positive { transform: translateY(50%); border-radius: 3px 3px 0 0; }
-.cash-flow-trend-bar.negative { transform: translateY(-50%); border-radius: 0 0 3px 3px; }
+.cash-flow-trend-bar.positive { transform: translateY(-50%); border-radius: 3px 3px 0 0; }
+.cash-flow-trend-bar.negative { transform: translateY(50%); border-radius: 0 0 3px 3px; }
 .cash-flow-trend-month small { color: #64748b; font-size: 10px; white-space: nowrap; }
