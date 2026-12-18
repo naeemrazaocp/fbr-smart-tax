@@ -384,3 +384,8 @@ The Financial Reporting Center now visualizes monthly operating, investing, fina
 ### Phase 1.60 — Monthly Cash Flow Trend Summary
 
 Added period summary figures to the monthly cash flow trend: total operating, investing, financing, unclassified and net cash movements, plus the final covered month's closing cash/bank balance. Movement figures are summed across covered months; closing cash is taken from the final month, not added. The read-only summary uses the existing tenant-scoped posted-entry trend data.
+
+
+### Phase 1.61 — Month-over-Month Cash Flow Movement Analysis
+
+The monthly cash flow trend now includes a month-over-month analysis of net cash movement, showing each month's net change, its absolute variance from the previous month, and percentage variance. The first month has no comparison, and percentage variance is N/A when the previous month's movement is zero. This read-only analysis uses the existing tenant-scoped, posted-entry-only trend data.
