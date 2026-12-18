@@ -431,6 +431,31 @@ function App() {
     finally { setComparativeTrialBalanceBusy(false); }
   }
 
+  async function exportFinancialKpiRatios(format: "xlsx" | "pdf") {
+    if (!tokens || !selected || !financialKpis || !reportStartDate || !reportEndDate) return;
+    const params = new URLSearchParams({ start_date: reportStartDate, end_date: reportEndDate, export_format: format });
+    const path = `/tenants/${selected.tenant.id}/accounting/reports/financial-kpi-ratios/export/?${params.toString()}`;
+    try {
+      const send = (access: string) => fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${access}` } });
+      let response = await send(tokens.access);
+      if (response.status === 401) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) response = await send(refreshed);
+      }
+      if (!response.ok) throw new Error(await response.text() || `Financial KPI ${format.toUpperCase()} export failed`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `financial-kpi-ratios.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`Financial KPI ratios ${format.toUpperCase()} downloaded.`);
+    } catch (e) { reportError(e); }
+  }
+
   async function exportComparativeFinancialReports(format: "xlsx" | "pdf") {
     if (!tokens || !selected || !reportStartDate || !reportEndDate) return;
     if (reportStartDate > reportEndDate) { setError("Report start date cannot be after the end date."); setNotice(""); return; }
@@ -1003,7 +1028,7 @@ function App() {
             <section className="report-block financial-kpi-dashboard">
               <div className="panel-heading"><div><p className="eyebrow">MANAGEMENT INSIGHTS · PHASE 1.51</p><h3>Financial KPI dashboard</h3></div><span className="count-chip">5 indicators</span></div>
               <p className="muted">Calculate management ratios for the selected reporting period. Values are derived from posted entries in this workspace.</p>
-              <div className="report-export-actions"><button type="button" className="button button-primary" disabled={financialKpisBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadFinancialKpis}>{financialKpisBusy ? "Calculating…" : "Calculate financial KPIs"}</button></div>
+              <div className="report-export-actions"><button type="button" className="button button-primary" disabled={financialKpisBusy || !selected || !reportStartDate || !reportEndDate} onClick={loadFinancialKpis}>{financialKpisBusy ? "Calculating…" : "Calculate financial KPIs"}</button><button type="button" className="button button-ghost" disabled={!financialKpis} onClick={() => exportFinancialKpiRatios("xlsx")}>Export Excel</button><button type="button" className="button button-ghost" disabled={!financialKpis} onClick={() => exportFinancialKpiRatios("pdf")}>Export PDF</button></div>
               {financialKpis && <>
                 <p className="muted">Period: {financialKpis.period.start_date} to {financialKpis.period.end_date}</p>
                 <div className="report-kpis financial-kpi-cards">
