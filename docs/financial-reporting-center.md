@@ -206,3 +206,13 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/financial-kpi-ratios/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
 
 Use `export_format=pdf` for a landscape PDF. Both dates are required and validated by the underlying KPI report. The export includes each indicator's numerator, denominator, formula and result, plus supporting period totals. Null ratios are shown as N/A. It is tenant-scoped, read-only, and based on posted journal entries; these management indicators are not statutory filings.
+
+
+## Comparative Financial KPI ratios — Phase 1.53
+
+The Financial Reporting Center can compare the five management KPI ratios for a selected date range with the immediately preceding equal-length calendar period.
+
+API:
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-financial-kpi-ratios/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+The response provides current and previous ratio percentages, percentage-point variance, and relative variance percentage. Relative variance is N/A when the prior ratio is zero or either ratio is unavailable. Both periods use posted entries for the same tenant. These are management comparisons, not statutory financial ratios or filings.
