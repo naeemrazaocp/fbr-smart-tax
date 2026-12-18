@@ -359,3 +359,8 @@ Added a year-over-year Balance Sheet comparison at the selected as-of date again
 ### Phase 1.55 — Monthly Financial KPI Trend Chart
 
 The Financial KPI dashboard now visualizes the monthly income and expenses series returned by the Phase 1.54 trend endpoint. The grouped column chart scales both series against a shared range, provides accessible chart labeling and per-bar values on hover, and retains the detailed monthly KPI table for exact figures. This is a read-only management visualization; it does not alter accounting data or change the underlying KPI calculations.
+
+
+### Phase 1.56 — Monthly Financial KPI Trend Export
+
+The monthly KPI trend can now be downloaded as a formatted Excel workbook or landscape PDF. Exports include each month’s covered dates, income, expenses, net profit, and all five KPI percentages, preserve partial first/last months, and enforce the existing 24-calendar-month limit. The export is read-only and tenant-scoped; these are management indicators, not statutory filings. See [Financial Reporting Center](docs/financial-reporting-center.md#monthly-financial-kpi-trend-exports--phase-156).
