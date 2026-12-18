@@ -413,15 +413,7 @@ class ComparativeCashFlowView(TenantReportView):
         })
 
 
-class FinancialKpiRatiosView(TenantReportView):
-    """Provide transparent, posted-entry financial ratios for a selected period."""
-
-    def get(self, request, tenant_id):
-        start, end = report_dates(request)
-        if not start or not end:
-            raise ValidationError("Both start_date and end_date are required for financial KPI ratios.")
-        tenant = self.get_tenant()
-
+def financial_kpi_payload(tenant, start, end):
         income_rows = account_totals(tenant, AccountGroup.AccountType.INCOME, end=end, start=start)
         expense_rows = account_totals(tenant, AccountGroup.AccountType.EXPENSE, end=end, start=start)
         income = sum(((row["credit_total"] or ZERO) - (row["debit_total"] or ZERO) for row in income_rows), ZERO)
@@ -491,6 +483,135 @@ class FinancialKpiRatiosView(TenantReportView):
                 "A ratio is null when its denominator is zero.",
                 "These management indicators do not infer current/non-current classifications or statutory accounting ratios.",
             ],
+        })
+ancialKpiRatiosView(TenantReportView):
+    """Provide transparent, posted-entry financial ratios for a selected period."""
+
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for financial KPI ratios.")
+        tenant = self.get_tenant()
+
+        income_rows = account_totals(tenant, AccountGroup.AccountType.INCOME, end=end, start=start)
+        expense_rows = account_totals(tenant, AccountGroup.AccountType.EXPENSE, end=end, start=start)
+        income = sum(((row["credit_total"] or ZERO) - (row["debit_total"] or ZERO) for row in income_rows), ZERO)
+        expenses = sum(((row["debit_total"] or ZERO) - (row["credit_total"] or ZERO) for row in expense_rows), ZERO)
+        net_profit = income - expenses
+
+        def balance_at(account_type, as_of):
+            rows = account_totals(tenant, account_type, end=as_of)
+            total = ZERO
+            for row in rows:
+                debit, credit = row["debit_total"] or ZERO, row["credit_total"] or ZERO
+                total += (credit - debit) if account_type in (
+                    AccountGroup.AccountType.LIABILITY, AccountGroup.AccountType.EQUITY
+                ) else (debit - credit)
+            return total
+
+        assets_opening = balance_at(AccountGroup.AccountType.ASSET, start - timedelta(days=1))
+        assets_closing = balance_at(AccountGroup.AccountType.ASSET, end)
+        liabilities = balance_at(AccountGroup.AccountType.LIABILITY, end)
+        equity = balance_at(AccountGroup.AccountType.EQUITY, end)
+        equity_including_earnings = equity + (balance_at(AccountGroup.AccountType.INCOME, end) * -1) - balance_at(AccountGroup.AccountType.EXPENSE, end)
+
+        def ratio(numerator, denominator):
+            if denominator == ZERO:
+                return None
+            return f"{(numerator / denominator * Decimal('100')):.2f}"
+
+        average_assets = (assets_opening + assets_closing) / Decimal("2")
+        metrics = {
+            "net_profit_margin": {
+                "value_percent": ratio(net_profit, income),
+                "numerator": f"{net_profit:.2f}", "denominator": f"{income:.2f}",
+                "formula": "Net profit / total income × 100",
+            },
+            "expense_to_income": {
+                "value_percent": ratio(expenses, income),
+                "numerator": f"{expenses:.2f}", "denominator": f"{income:.2f}",
+                "formula": "Total expenses / total income × 100",
+            },
+            "liabilities_to_assets": {
+                "value_percent": ratio(liabilities, assets_closing),
+                "numerator": f"{liabilities:.2f}", "denominator": f"{assets_closing:.2f}",
+                "formula": "Total liabilities / closing total assets × 100",
+            },
+            "equity_to_assets": {
+                "value_percent": ratio(equity_including_earnings, assets_closing),
+                "numerator": f"{equity_including_earnings:.2f}", "denominator": f"{assets_closing:.2f}",
+                "formula": "Equity including current and accumulated earnings / closing total assets × 100",
+            },
+            "return_on_average_assets": {
+                "value_percent": ratio(net_profit, average_assets),
+                "numerator": f"{net_profit:.2f}", "denominator": f"{average_assets:.2f}",
+                "formula": "Period net profit / average opening and closing total assets × 100",
+            },
+        }
+        return {
+            "period": {"start_date": start.isoformat(), "end_date": end.isoformat()},
+            "totals": {
+                "income": f"{income:.2f}", "expenses": f"{expenses:.2f}",
+                "net_profit": f"{net_profit:.2f}", "opening_assets": f"{assets_opening:.2f}",
+                "closing_assets": f"{assets_closing:.2f}", "liabilities": f"{liabilities:.2f}",
+                "equity_including_earnings": f"{equity_including_earnings:.2f}",
+            },
+            "metrics": metrics,
+            "notes": [
+                "Only posted journal entries for the active tenant are included.",
+                "A ratio is null when its denominator is zero.",
+                "These management indicators do not infer current/non-current classifications or statutory accounting ratios.",
+            ],
+        }
+
+
+class FinancialKpiRatiosView(TenantReportView):
+    """Provide transparent, posted-entry financial ratios for a selected period."""
+
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for financial KPI ratios.")
+        return Response(financial_kpi_payload(self.get_tenant(), start, end))
+
+
+class ComparativeFinancialKpiRatiosView(TenantReportView):
+    """Compare KPI percentages with the immediately preceding equal-length period."""
+
+    def get(self, request, tenant_id):
+        start, end = report_dates(request)
+        if not start or not end:
+            raise ValidationError("Both start_date and end_date are required for comparative financial KPI ratios.")
+        tenant = self.get_tenant()
+        period_days = (end - start).days + 1
+        previous_end = start - timedelta(days=1)
+        previous_start = previous_end - timedelta(days=period_days - 1)
+        current = financial_kpi_payload(tenant, start, end)
+        previous = financial_kpi_payload(tenant, previous_start, previous_end)
+        metrics = {}
+        for key, metric in current["metrics"].items():
+            current_value = metric["value_percent"]
+            previous_value = previous["metrics"][key]["value_percent"]
+            if current_value is None or previous_value is None:
+                variance = variance_percent = None
+            else:
+                current_decimal = Decimal(current_value)
+                previous_decimal = Decimal(previous_value)
+                variance = f"{current_decimal - previous_decimal:.2f}"
+                variance_percent = (
+                    f"{((current_decimal - previous_decimal) / abs(previous_decimal) * Decimal('100')):.2f}"
+                    if previous_decimal != ZERO else None
+                )
+            metrics[key] = {
+                "current": current_value, "previous": previous_value,
+                "variance": variance, "variance_percent": variance_percent,
+                "formula": metric["formula"],
+            }
+        return Response({
+            "current_period": current["period"], "previous_period": previous["period"],
+            "metrics": metrics,
+            "percentage_note": "Variance is shown in percentage points; variance percentage is N/A when the previous ratio is zero or either ratio is unavailable.",
+            "notes": current["notes"],
         })
 
 
