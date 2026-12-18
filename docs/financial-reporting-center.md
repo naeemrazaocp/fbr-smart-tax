@@ -231,3 +231,13 @@ The endpoint returns one point per calendar month, including partial first and l
 ## Monthly KPI trend visualization — Phase 1.55
 
 The Financial KPI dashboard adds a grouped monthly column chart for income and expenses over the selected reporting range. Both series share a common vertical scale so their relative movement can be compared month by month. Exact amounts and all five KPI percentages remain available in the adjacent data table. The chart is read-only and uses the existing tenant-scoped Phase 1.54 trend response.
+
+
+## Monthly Financial KPI trend exports — Phase 1.56
+
+After loading the monthly KPI trend, users can download the complete selected range as a formatted Excel workbook or landscape PDF. Each month includes its actual covered start/end dates, income, expenses, net profit, and all five management KPI percentages. Partial first and last calendar months are retained exactly as in the Phase 1.54 trend endpoint.
+
+API:
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/financial-kpi-trend/export/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&export_format=xlsx`
+
+Use `export_format=pdf` for PDF. Both dates are required; the same 24-calendar-month limit applies. Exports are tenant-scoped, read-only, and based on posted journal entries. These are management reports, not statutory financial statements or FBR filings.
