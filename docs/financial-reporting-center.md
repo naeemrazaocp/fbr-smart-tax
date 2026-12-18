@@ -216,3 +216,13 @@ API:
 `GET /api/v1/tenants/{tenant_id}/accounting/reports/comparative-financial-kpi-ratios/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
 
 The response provides current and previous ratio percentages, percentage-point variance, and relative variance percentage. Relative variance is N/A when the prior ratio is zero or either ratio is unavailable. Both periods use posted entries for the same tenant. These are management comparisons, not statutory financial ratios or filings.
+
+
+## Monthly Financial KPI Trend — Phase 1.54
+
+The Financial Reporting Center can load a month-by-month series of the five management KPI ratios and supporting income, expense, and net profit totals for the selected range.
+
+API:
+`GET /api/v1/tenants/{tenant_id}/accounting/reports/financial-kpi-trend/?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+
+The endpoint returns one point per calendar month, including partial first and last months when the selected range begins or ends mid-month. It is limited to 24 calendar months to bound query cost. Balance-sheet ratios use each month's closing balances; return on average assets uses that period's opening and closing assets. Posted entries only; management use, not statutory reporting.
