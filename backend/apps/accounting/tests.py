@@ -79,6 +79,44 @@ class AccountingApiTests(TestCase):
         too_long = self.client.get(url, {"start_date": "2024-01-01", "end_date": "2026-12-31"})
         self.assertEqual(too_long.status_code, 400)
 
+
+    def test_financial_kpi_trend_export_supports_excel_pdf_and_validates_access_and_range(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        base = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/financial-kpi-trend/export/"
+        params = {"start_date": "2026-11-15", "end_date": "2027-01-10"}
+        excel = self.client.get(base, {**params, "export_format": "xlsx"})
+        self.assertEqual(excel.status_code, 200, getattr(excel, "data", None))
+        self.assertIn("spreadsheetml", excel["Content-Type"])
+        self.assertIn("monthly-financial-kpi-trend.xlsx", excel["Content-Disposition"])
+        workbook = load_workbook(BytesIO(excel.content), data_only=True)
+        sheet = workbook["Monthly KPI Trend"]
+        self.assertEqual(sheet["A1"].value, "Monthly Financial KPI Trend")
+        self.assertEqual(sheet["A2"].value, "Month")
+        self.assertEqual(sheet.max_row, 5)
+        self.assertEqual(sheet["A4"].value, "Dec 2026")
+
+        pdf = self.client.get(base, {**params, "export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertIn("monthly-financial-kpi-trend.pdf", pdf["Content-Disposition"])
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertGreater(len(pdf.content), 500)
+
+        invalid_format = self.client.get(base, {**params, "export_format": "csv"})
+        self.assertEqual(invalid_format.status_code, 400)
+        invalid_dates = self.client.get(base, {"start_date": "2026-13-01", "end_date": "2027-01-10"})
+        self.assertEqual(invalid_dates.status_code, 400)
+        missing_date = self.client.get(base, {"start_date": "2026-11-15"})
+        self.assertEqual(missing_date.status_code, 400)
+        too_long = self.client.get(base, {"start_date": "2024-01-01", "end_date": "2026-12-31"})
+        self.assertEqual(too_long.status_code, 400)
+
+        self.client.force_authenticate(self.other)
+        forbidden = self.client.get(base, {**params, "export_format": "xlsx"})
+        self.assertEqual(forbidden.status_code, 403)
+
     def test_comparative_financial_kpi_ratios_compare_equal_length_periods(self):
         income_group = AccountGroup.objects.create(tenant=self.tenant, code="4100", name="KPI Income", account_type="income")
         income = Account.objects.create(tenant=self.tenant, group=income_group, code="4101", name="KPI Sales", account_type="income")
