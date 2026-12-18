@@ -72,6 +72,19 @@ class AccountingApiTests(TestCase):
         self.assertIsNone(response.data["metrics"]["expense_to_income"]["value_percent"])
         self.assertIsNone(response.data["metrics"]["liabilities_to_assets"]["value_percent"])
 
+    def test_financial_kpi_export_supports_excel_pdf_and_rejects_unknown_format(self):
+        base = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/financial-kpi-ratios/export/"
+        params = {"start_date": "2026-12-10", "end_date": "2026-12-31"}
+        excel = self.client.get(base, {**params, "export_format": "xlsx"})
+        self.assertEqual(excel.status_code, 200)
+        self.assertIn("spreadsheetml", excel["Content-Type"])
+        self.assertIn("financial-kpi-ratios.xlsx", excel["Content-Disposition"])
+        pdf = self.client.get(base, {**params, "export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        invalid = self.client.get(base, {**params, "export_format": "csv"})
+        self.assertEqual(invalid.status_code, 400)
+
     def test_member_can_list_only_own_accounts(self):
         response = self.client.get(f"/api/v1/tenants/{self.tenant.id}/accounting/accounts/")
         self.assertEqual(response.status_code, 200)
