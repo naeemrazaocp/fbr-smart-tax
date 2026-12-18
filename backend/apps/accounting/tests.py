@@ -64,6 +64,26 @@ class AccountingApiTests(TestCase):
         forbidden = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_comparative_financial_kpi_ratios_compare_equal_length_periods(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4100", name="KPI Income", account_type="income")
+        income = Account.objects.create(tenant=self.tenant, group=income_group, code="4101", name="KPI Sales", account_type="income")
+        expense_group = AccountGroup.objects.create(tenant=self.tenant, code="5100", name="KPI Expenses", account_type="expense")
+        expense = Account.objects.create(tenant=self.tenant, group=expense_group, code="5101", name="KPI Expense", account_type="expense")
+        previous = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="CKPI-PREV", entry_date=date(2026, 12, 1), narration="Previous period", created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=previous, account=self.cash, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=previous, account=income, credit=Decimal("100.00"))
+        current = JournalEntry.objects.create(tenant=self.tenant, fiscal_year=self.year, period=self.period, entry_number="CKPI-CUR", entry_date=date(2026, 12, 15), narration="Current period", created_by=self.user, status=JournalEntry.Status.POSTED)
+        JournalLine.objects.create(entry=current, account=self.cash, debit=Decimal("200.00"))
+        JournalLine.objects.create(entry=current, account=income, credit=Decimal("200.00"))
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/comparative-financial-kpi-ratios/"
+        response = self.client.get(url, {"start_date": "2026-12-15", "end_date": "2026-12-15"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["previous_period"]["start_date"], "2026-12-14")
+        self.assertEqual(response.data["previous_period"]["end_date"], "2026-12-14")
+        self.assertEqual(response.data["metrics"]["net_profit_margin"]["current"], "100.00")
+        self.assertEqual(response.data["metrics"]["net_profit_margin"]["previous"], None)
+        self.assertIsNone(response.data["metrics"]["net_profit_margin"]["variance"])
+
     def test_financial_kpi_ratios_return_null_for_zero_denominators(self):
         url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/financial-kpi-ratios/"
         response = self.client.get(url, {"start_date": "2026-12-10", "end_date": "2026-12-31"})
