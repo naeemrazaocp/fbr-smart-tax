@@ -250,3 +250,13 @@ footer span { text-align: right; }
   .report-export-actions { align-items: stretch; flex-direction: column; }
   .report-export-actions .button { width: 100%; }
 }
+
+
+/* Phase 1.51 — Financial KPI dashboard */
+.financial-kpi-dashboard .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.financial-kpi-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 14px 0; }
+.financial-kpi-cards > div { min-width: 0; }
+.financial-kpi-cards > div > small:last-child { margin-top: 7px; font-weight: 500; letter-spacing: 0; text-transform: none; line-height: 1.45; }
+.financial-kpi-dashboard .table-wrap { margin-top: 14px; }
+@media (max-width: 1050px) { .financial-kpi-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .financial-kpi-cards { grid-template-columns: 1fr; } .financial-kpi-dashboard .panel-heading { align-items: flex-start; } }
