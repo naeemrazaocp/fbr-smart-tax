@@ -1,5 +1,5 @@
 from django.urls import path
-from .reports import ComparativeFinancialKpiRatiosView, FinancialKpiRatiosView, ComparativeTrialBalanceView, TrialBalanceMovementView, ComparativeCashFlowView, ComparativeBalanceSheetView, ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
+from .reports import FinancialKpiTrendView, ComparativeFinancialKpiRatiosView, FinancialKpiRatiosView, ComparativeTrialBalanceView, TrialBalanceMovementView, ComparativeCashFlowView, ComparativeBalanceSheetView, ComparativeProfitAndLossView, AccountLedgerView, BalanceSheetView, CashFlowStatementView, GeneralLedgerView, ProfitAndLossView
 from .operations import FinancialKpiRatiosExportView, ComparativeFinancialReportsExportView, ComparativeTrialBalanceExportView, TrialBalanceMovementExportView, FinancialStatementsDocumentExportView, GeneralLedgerDocumentExportView, AccountLedgerDocumentExportView, AccountLedgerExportView, GeneralLedgerExportView, AccountingAuditTrailExportView, AccountingAuditTrailView, FiscalYearCloseView, OpeningBalanceView, ReverseJournalView, TrialBalanceExportView
 from .views import (
     AccountGroupListCreateView, AccountListCreateView, AccountingPeriodListCreateView,
@@ -32,6 +32,7 @@ urlpatterns = [
     path("accounts/<int:account_id>/ledger/", AccountLedgerView.as_view(), name="account-ledger"),
     path("reports/financial-kpi-ratios/", FinancialKpiRatiosView.as_view(), name="financial-kpi-ratios"),
     path("reports/comparative-financial-kpi-ratios/", ComparativeFinancialKpiRatiosView.as_view(), name="comparative-financial-kpi-ratios"),
+    path("reports/financial-kpi-trend/", FinancialKpiTrendView.as_view(), name="financial-kpi-trend"),
     path("reports/profit-and-loss/", ProfitAndLossView.as_view(), name="profit-and-loss"),
     path("reports/comparative-profit-and-loss/", ComparativeProfitAndLossView.as_view(), name="comparative-profit-and-loss"),
     path("reports/comparative-balance-sheet/", ComparativeBalanceSheetView.as_view(), name="comparative-balance-sheet"),
