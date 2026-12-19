@@ -23,6 +23,10 @@ class InventoryAccountMappingSerializer(serializers.ModelSerializer):
             "adjustment_gain_account": AccountGroup.AccountType.INCOME,
             "adjustment_loss_account": AccountGroup.AccountType.EXPENSE,
         }
+        selected_accounts = [attrs.get(field, getattr(self.instance, field, None)) for field in expected_types]
+        selected_ids = [account.pk for account in selected_accounts if account is not None]
+        if len(selected_ids) != len(set(selected_ids)):
+            raise serializers.ValidationError("Each inventory posting purpose must use a distinct general-ledger account.")
         for field, expected_type in expected_types.items():
             account = attrs.get(field, getattr(self.instance, field, None))
             if account is None:
