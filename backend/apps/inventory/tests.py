@@ -257,6 +257,28 @@ class InventoryApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+
+    def test_inventory_account_mapping_requires_distinct_gl_accounts(self):
+        specs = [
+            ("1100", AccountGroup.AccountType.ASSET),
+            ("2100", AccountGroup.AccountType.LIABILITY),
+            ("5100", AccountGroup.AccountType.EXPENSE),
+            ("4100", AccountGroup.AccountType.INCOME),
+        ]
+        accounts = {}
+        for code, kind in specs:
+            group = AccountGroup.objects.create(tenant=self.tenant, code=f"GX{code}", name=f"Group {code}", account_type=kind)
+            accounts[code] = Account.objects.create(tenant=self.tenant, group=group, code=f"X{code}", name=f"Account {code}", account_type=kind)
+        response = self.client.post(self.base + "account-mapping/", {
+            "inventory_asset_account": accounts["1100"].id,
+            "goods_received_clearing_account": accounts["2100"].id,
+            "cost_of_goods_sold_account": accounts["5100"].id,
+            "adjustment_gain_account": accounts["4100"].id,
+            "adjustment_loss_account": accounts["5100"].id,
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("distinct", str(response.data).lower())
+
     def test_stock_filter_rejects_other_tenant_warehouse(self):
         other_warehouse = Warehouse.objects.create(
             tenant=self.other_tenant, code="OTHER", name="Other Warehouse"
