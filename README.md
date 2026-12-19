@@ -115,7 +115,7 @@ Invitation tokens are random, stored only as SHA-256 digests, expire after seven
 
 ## Verification and production readiness
 
-GitHub Actions workflow run [#525](https://github.com/naeemrazaocp/fbr-smart-tax/actions/runs/50474477760) passed on commit `672701a`: Django system checks, committed-migration consistency, clean MySQL migrations, automated backend tests, and the React TypeScript/Vite production build all succeeded. This verifies that commit in Linux CI; it does not replace local Windows integration testing or a production-readiness review.
+GitHub Actions workflow run [#526](https://github.com/naeemrazaocp/fbr-smart-tax/actions/runs/50475756347) passed on commit `2692813`: Django system checks, committed-migration consistency, clean MySQL migrations, automated backend tests, and the React TypeScript/Vite production build all succeeded. This run also verifies the current Windows setup documentation commit. This verifies that commit in Linux CI; it does not replace local Windows integration testing or a production-readiness review.
 
 This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify committed database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
 
