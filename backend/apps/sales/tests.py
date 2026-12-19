@@ -109,6 +109,22 @@ class SalesApiTests(TestCase):
         self.assertFalse(StockMovement.objects.filter(tenant=self.tenant, reference=f"SALE-{invoice.id}").exists())
 
 
+
+    def test_sales_posting_requires_inventory_mapping_for_cogs(self):
+        InventoryAccountMapping.objects.filter(tenant=self.tenant).delete()
+        created = self.client.post(self.base + "invoices/", {
+            "customer": self.customer_id, "warehouse": self.warehouse.id,
+            "invoice_number": "SI-NO-MAP", "invoice_date": "2026-12-14",
+            "revenue_account": self.accounts["4000"].id,
+            "lines": [{"product": self.product.id, "quantity": "2.000", "unit_price": "250.0000"}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        response = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        self.assertEqual(response.status_code, 400, response.data)
+        invoice = SalesInvoice.objects.get(pk=created.data["id"])
+        self.assertEqual(invoice.status, SalesInvoice.Status.DRAFT)
+        self.assertFalse(StockMovement.objects.filter(tenant=self.tenant, reference=f"SALE-{invoice.id}").exists())
+
     def test_sales_tax_is_snapshotted_and_posted_to_output_tax_account(self):
         from apps.taxation.models import TaxAccountMapping, TaxCode, TaxRate
         tax_group = AccountGroup.objects.create(tenant=self.tenant, code="GTAX", name="Tax Liabilities", account_type=AccountGroup.AccountType.LIABILITY)
