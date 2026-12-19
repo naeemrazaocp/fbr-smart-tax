@@ -394,3 +394,8 @@ The monthly cash flow trend now includes a month-over-month analysis of net cash
 ### Phase 1.62 — Monthly Cash Flow Trend CSV Export
 
 The Financial Reporting Center now supports downloading the loaded monthly cash flow trend as CSV alongside Excel and PDF. The CSV includes each month's covered dates, opening and closing cash/bank, operating, investing, financing and unclassified cash flow, and net cash movement. Text fields are quoted and formula-like text is neutralized; numeric amounts remain numeric. The export uses the already loaded tenant-scoped, posted-entry-only trend data and does not modify accounting records.
+
+
+### Phase 1.63 — Month-over-Month Cash Flow Analysis in CSV
+
+Extended the monthly cash flow trend CSV with the absolute change in net cash movement versus the preceding month and its percentage change. The first month has blank comparison values; percentage change is blank when the preceding month's movement is zero. The calculation matches the on-screen month-over-month analysis and uses the existing loaded tenant-scoped, posted-entry-only data. This remains a read-only client-side export.
