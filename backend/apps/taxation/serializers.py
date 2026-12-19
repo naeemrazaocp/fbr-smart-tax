@@ -68,6 +68,14 @@ class TaxAccountMappingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"tax_code": "Tax code must belong to this tenant."})
         if account.tenant_id != self.context["tenant"].id or not account.is_active or not account.allow_posting:
             raise serializers.ValidationError({"account": "Choose an active, postable account belonging to this tenant."})
+        duplicate_mapping = TaxAccountMapping.objects.filter(
+            tax_code__tenant=self.context["tenant"],
+            account=account,
+        ).exclude(pk=self.instance.pk if self.instance else None).exists()
+        if duplicate_mapping:
+            raise serializers.ValidationError({
+                "account": "This GL account is already mapped to another tax code in this tenant. Use a dedicated tax account so tax-code reporting is not double-counted."
+            })
         return attrs
 
     def create(self, validated_data):
