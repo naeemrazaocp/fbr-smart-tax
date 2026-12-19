@@ -460,12 +460,19 @@ function App() {
 
   function exportCashFlowTrendCsv() {
     if (!cashFlowTrend) return;
-    const headers = ["Month", "Period start", "Period end", "Opening cash/bank", "Operating cash flow", "Investing cash flow", "Financing cash flow", "Unclassified cash flow", "Net change in cash", "Closing cash/bank"];
-    const rows = cashFlowTrend.periods.map((period) => [
-      period.label, period.start_date, period.end_date, period.opening_cash_and_bank,
-      period.operating_cash_flow, period.investing_cash_flow, period.financing_cash_flow,
-      period.unclassified_cash_flow, period.net_change_in_cash, period.closing_cash_and_bank,
-    ]);
+    const headers = ["Month", "Period start", "Period end", "Opening cash/bank", "Operating cash flow", "Investing cash flow", "Financing cash flow", "Unclassified cash flow", "Net change in cash", "Closing cash/bank", "Change vs previous month", "Change vs previous month (%)"];
+    const rows = cashFlowTrend.periods.map((period, index) => {
+      const current = Number(period.net_change_in_cash) || 0;
+      const previous = index > 0 ? Number(cashFlowTrend.periods[index - 1].net_change_in_cash) || 0 : null;
+      const variance = previous === null ? "" : (current - previous).toFixed(2);
+      const variancePercent = previous === null || previous === 0 ? "" : (((current - previous) / Math.abs(previous)) * 100).toFixed(2);
+      return [
+        period.label, period.start_date, period.end_date, period.opening_cash_and_bank,
+        period.operating_cash_flow, period.investing_cash_flow, period.financing_cash_flow,
+        period.unclassified_cash_flow, period.net_change_in_cash, period.closing_cash_and_bank,
+        variance, variancePercent,
+      ];
+    });
     const cell = (value: unknown, protectFormula = false) => {
       let text = String(value ?? "");
       if (protectFormula && /^[\\s]*[=+@-]/.test(text)) text = "'" + text;
@@ -481,7 +488,7 @@ function App() {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    setNotice("Monthly cash flow trend CSV downloaded.");
+    setNotice("Monthly cash flow trend CSV downloaded with month-over-month movement analysis.");
     setError("");
   }
 
