@@ -188,7 +188,17 @@ class JournalLine(models.Model):
             raise ValidationError("A journal line must contain a debit or credit amount.")
 
 
+class AccountingAuditEventQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Accounting audit events are append-only.")
+
+    def delete(self):
+        raise ValidationError("Accounting audit events cannot be deleted.")
+
+
 class AccountingAuditEvent(models.Model):
+    objects = models.Manager.from_queryset(AccountingAuditEventQuerySet)()
+
     tenant = models.ForeignKey("tenants.Tenant", on_delete=models.PROTECT, related_name="accounting_audit_events")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="accounting_audit_events")
     action = models.CharField(max_length=60)
