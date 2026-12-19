@@ -7,7 +7,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.accounting.models import AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
-from apps.inventory.models import StockMovement, StockMovementLine
+from apps.inventory.models import InventoryAccountMapping, StockMovement, StockMovementLine
 from apps.inventory.views import StockMovementPostView
 from apps.tenants.models import Tenant
 from apps.taxation.models import TaxAccountMapping
@@ -63,6 +63,8 @@ class SalesInvoicePostView(APIView):
         receivable = customer.receivable_account
         if any(a.tenant_id != tenant.id or not a.is_active or not a.allow_posting for a in [receivable, revenue]):
             raise ValidationError("Customer receivable or sales revenue account is unavailable.")
+        if not InventoryAccountMapping.objects.filter(tenant=tenant).exists():
+            raise ValidationError("Configure inventory account mapping before posting sales invoices so cost of goods sold is recorded.")
         fiscal_year = FiscalYear.objects.filter(tenant=tenant, start_date__lte=invoice.invoice_date, end_date__gte=invoice.invoice_date, status=FiscalYear.Status.OPEN).first()
         if not fiscal_year:
             raise ValidationError("No open fiscal year covers this invoice date.")
