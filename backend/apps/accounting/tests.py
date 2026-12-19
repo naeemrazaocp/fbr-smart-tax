@@ -342,6 +342,29 @@ class AccountingApiTests(TestCase):
         self.assertEqual(trial.data["total_credit"], "1000.00")
         self.assertTrue(trial.data["is_balanced"])
 
+    def test_posting_rejects_zero_value_journal_line_created_outside_api(self):
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant,
+            fiscal_year=self.year,
+            period=self.period,
+            entry_number="JV-ZERO-LINE",
+            entry_date=date(2026, 12, 12),
+            narration="Reject zero-value line",
+            created_by=self.user,
+        )
+        JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=entry, account=self.capital, credit=Decimal("100.00"))
+        JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("0.00"), credit=Decimal("0.00"))
+
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{entry.id}/post/"
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        entry.refresh_from_db()
+        self.assertEqual(entry.status, JournalEntry.Status.DRAFT)
+        self.assertIsNone(entry.posted_at)
+
     def test_unbalanced_journal_is_rejected(self):
         payload = {
             "entry_number": "JV-BAD", "entry_date": "2026-12-12", "narration": "Unbalanced",
