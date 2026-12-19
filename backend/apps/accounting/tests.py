@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.core.exceptions import ValidationError
 from rest_framework.test import APIClient
 from apps.tenants.models import Membership, Tenant
 from .models import Account, AccountGroup, AccountingAuditEvent, AccountingPeriod, FiscalYear, JournalEntry, JournalLine
@@ -553,6 +554,26 @@ class AccountingApiTests(TestCase):
             {"retained_earnings_account": self.capital.id}, format="json",
         )
         self.assertEqual(duplicate.status_code, 400)
+
+    def test_audit_events_reject_queryset_update_and_delete(self):
+        event = AccountingAuditEvent.objects.create(
+            tenant=self.tenant,
+            actor=self.user,
+            action="immutable_test",
+            object_type="JournalEntry",
+            object_id="123",
+            metadata={"original": True},
+        )
+
+        with self.assertRaises(ValidationError):
+            AccountingAuditEvent.objects.filter(pk=event.pk).update(action="tampered")
+
+        with self.assertRaises(ValidationError):
+            AccountingAuditEvent.objects.filter(pk=event.pk).delete()
+
+        event.refresh_from_db()
+        self.assertEqual(event.action, "immutable_test")
+        self.assertEqual(event.metadata, {"original": True})
 
     def test_audit_trail_and_trial_balance_exports(self):
         entry = JournalEntry.objects.create(
