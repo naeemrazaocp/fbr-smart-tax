@@ -80,11 +80,11 @@ class TaxConfigurationApiTests(TestCase):
             tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES,
         )
         first_mapping = self.client.post(
-            self.base + "mappings/", {"tax_code": first.id, "account": self.liability.id}, format="json"
+            self.base + "account-mappings/", {"tax_code": first.id, "account": self.liability.id}, format="json"
         )
         self.assertEqual(first_mapping.status_code, 201, first_mapping.data)
         duplicate = self.client.post(
-            self.base + "mappings/", {"tax_code": second.id, "account": self.liability.id}, format="json"
+            self.base + "account-mappings/", {"tax_code": second.id, "account": self.liability.id}, format="json"
         )
         self.assertEqual(duplicate.status_code, 400, duplicate.data)
         self.assertIn("already mapped", str(duplicate.data).lower())
