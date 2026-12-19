@@ -31,33 +31,47 @@ docker-compose.yml
 ```
 
 ## Start the database
-1. Copy `.env.example` to `.env` at the repository root.
-2. Replace `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` with strong local development passwords.
-3. Run `docker compose up -d mysql`.
+Run these commands from the repository root (Windows PowerShell):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Edit the new `.env` file and replace `DJANGO_SECRET_KEY`, `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD` with local development values. Keep the MySQL values consistent with the credentials used by Django. Then start MySQL:
+
+```powershell
+docker compose up -d mysql
+docker compose ps
+```
+
+Wait until the MySQL service reports healthy before running backend migrations. The database is published on `127.0.0.1:3306` only.
 
 ## Set up the backend
+Open a terminal at the repository root. For Windows PowerShell, run:
 
-```bash
-cd backend
-python -m venv .venv
-# Windows PowerShell: .venv\\Scripts\\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
+```powershell
+Set-Location backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 python manage.py check
 python manage.py migrate
 python manage.py runserver
 ```
 
+If PowerShell blocks virtual-environment activation, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that terminal, then activate again. On macOS/Linux, use `python3 -m venv .venv` and `source .venv/bin/activate` instead.
+
 For local email testing, the console email backend prints messages in the terminal. Configure the SMTP variables in the root `.env` file to send real invitation and password-reset emails.
 
 ## Set up the frontend
 
-Open a second terminal:
+Open a second terminal at the repository root (leave the backend running):
 
-```bash
-cd frontend
+```powershell
+Set-Location frontend
 npm install
-# Optional: copy .env.example to .env and set the API URL
+Copy-Item .env.example .env
 npm run dev
 ```
 
@@ -101,7 +115,7 @@ Invitation tokens are random, stored only as SHA-256 digests, expire after seven
 
 ## Verification and production readiness
 
-GitHub Actions workflow run [#109](https://github.com/naeemrazaocp/fbr-smart-tax/actions/runs/49354263536) passed on commit `50b35a1`: Django system checks, migrations, automated backend tests, and the React TypeScript/Vite production build all succeeded. This verifies that commit in CI; it does not replace local integration testing or a production-readiness review.
+GitHub Actions workflow run [#525](https://github.com/naeemrazaocp/fbr-smart-tax/actions/runs/50474477760) passed on commit `672701a`: Django system checks, committed-migration consistency, clean MySQL migrations, automated backend tests, and the React TypeScript/Vite production build all succeeded. This verifies that commit in Linux CI; it does not replace local Windows integration testing or a production-readiness review.
 
 This remains an early foundation, not a production-ready tax/accounting system. Before real business data is used, complete and independently verify committed database migrations, tenant-isolation tests, API throttling, secure token storage, email verification/delivery, backups, accounting controls, FBR integration compliance, and production deployment hardening. Do not commit real credentials or production secrets.
 
