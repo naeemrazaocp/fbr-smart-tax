@@ -69,3 +69,22 @@ class TaxConfigurationApiTests(TestCase):
     def test_tax_report_rejects_invalid_date_range(self):
         response = self.client.get(self.base + "reports/summary/?start_date=2026-12-31&end_date=2026-12-01")
         self.assertEqual(response.status_code, 400)
+
+    def test_tax_gl_account_cannot_be_shared_between_tax_codes(self):
+        first = TaxCode.objects.create(
+            tenant=self.tenant, code="GST-OUT-1", name="Output GST One",
+            tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES,
+        )
+        second = TaxCode.objects.create(
+            tenant=self.tenant, code="GST-OUT-2", name="Output GST Two",
+            tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES,
+        )
+        first_mapping = self.client.post(
+            self.base + "mappings/", {"tax_code": first.id, "account": self.liability.id}, format="json"
+        )
+        self.assertEqual(first_mapping.status_code, 201, first_mapping.data)
+        duplicate = self.client.post(
+            self.base + "mappings/", {"tax_code": second.id, "account": self.liability.id}, format="json"
+        )
+        self.assertEqual(duplicate.status_code, 400, duplicate.data)
+        self.assertIn("already mapped", str(duplicate.data).lower())
