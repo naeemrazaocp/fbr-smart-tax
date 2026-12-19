@@ -399,3 +399,7 @@ The Financial Reporting Center now supports downloading the loaded monthly cash 
 ### Phase 1.63 — Month-over-Month Cash Flow Analysis in CSV
 
 Extended the monthly cash flow trend CSV with the absolute change in net cash movement versus the preceding month and its percentage change. The first month has blank comparison values; percentage change is blank when the preceding month's movement is zero. The calculation matches the on-screen month-over-month analysis and uses the existing loaded tenant-scoped, posted-entry-only data. This remains a read-only client-side export.
+
+### Phase 1.64 — Cumulative Net Cash Movement
+
+The monthly cash flow trend table and CSV now show the running cumulative total of net cash movements from the first covered month through each month. This is shown separately from closing cash/bank, which includes the opening balance before the selected range. Amounts are accumulated to two decimal places from the existing tenant-scoped, posted-entry-only trend data. The feature is read-only.
