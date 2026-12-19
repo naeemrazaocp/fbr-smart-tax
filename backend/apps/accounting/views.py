@@ -99,6 +99,13 @@ class JournalEntryPostView(APIView):
             raise ValidationError("A journal entry must contain at least two lines.")
         if any(line.account.tenant_id != tenant.id or not line.account.is_active or not line.account.allow_posting for line in lines):
             raise ValidationError("Every journal account must be active, postable, and belong to this tenant.")
+        if any(
+            line.debit < 0 or line.credit < 0
+            or (line.debit > 0 and line.credit > 0)
+            or (line.debit == 0 and line.credit == 0)
+            for line in lines
+        ):
+            raise ValidationError("Every journal line must contain a positive debit or credit on one side only.")
         debit = sum((line.debit for line in lines))
         credit = sum((line.credit for line in lines))
         if debit <= 0 or debit != credit:
