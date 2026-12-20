@@ -233,12 +233,12 @@ class CashFlowStatementView(TenantReportView):
             cash_delta = sum(((line.debit - line.credit) for line in lines if line.account_id in cash_ids), ZERO)
             if cash_delta == ZERO:
                 continue
-            categories = {
+            counterpart_categories = [
                 line.account.cash_flow_category
-                for line in lines
-                if line.account_id not in cash_ids and line.account.cash_flow_category
-            }
-            if len(categories) == 1:
+                for line in lines if line.account_id not in cash_ids
+            ]
+            categories = set(counterpart_categories)
+            if counterpart_categories and len(categories) == 1 and None not in categories:
                 grouped[next(iter(categories))] += cash_delta
             else:
                 unclassified += cash_delta
@@ -297,12 +297,12 @@ class CashFlowTrendView(TenantReportView):
             )
             if cash_delta == ZERO:
                 continue
-            categories = {
+            counterpart_categories = [
                 line.account.cash_flow_category
-                for line in lines
-                if line.account_id not in cash_ids and line.account.cash_flow_category
-            }
-            key = next(iter(categories)) if len(categories) == 1 else "unclassified"
+                for line in lines if line.account_id not in cash_ids
+            ]
+            categories = set(counterpart_categories)
+            key = next(iter(categories)) if counterpart_categories and len(categories) == 1 and None not in categories else "unclassified"
             by_month[entry.entry_date.replace(day=1)][key] += cash_delta
         periods = []
         while month_cursor <= last_month:
@@ -461,8 +461,9 @@ class ComparativeCashFlowView(TenantReportView):
                 cash_delta = sum((line.debit - line.credit for line in lines if line.account_id in cash_ids), ZERO)
                 if cash_delta == ZERO:
                     continue
-                categories = {line.account.cash_flow_category for line in lines if line.account_id not in cash_ids and line.account.cash_flow_category}
-                if len(categories) == 1:
+                counterpart_categories = [line.account.cash_flow_category for line in lines if line.account_id not in cash_ids]
+                categories = set(counterpart_categories)
+                if counterpart_categories and len(categories) == 1 and None not in categories:
                     grouped[next(iter(categories))] += cash_delta
                 else:
                     unclassified += cash_delta
