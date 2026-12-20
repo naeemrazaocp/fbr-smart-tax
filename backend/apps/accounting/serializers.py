@@ -59,8 +59,21 @@ class FiscalYearSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"status": "A closed fiscal year cannot be reopened through this API."})
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
-        return FiscalYear.objects.create(tenant=self.context["tenant"], **validated_data)
+        # Use the tenant row as a stable lock for all fiscal-year creations in
+        # this tenant. Locking an existing fiscal-year row is insufficient when
+        # two requests create overlapping years at the same time.
+        tenant = self.context["tenant"].__class__.objects.select_for_update().get(
+            pk=self.context["tenant"].pk,
+        )
+        start = validated_data["start_date"]
+        end = validated_data["end_date"]
+        if FiscalYear.objects.filter(
+            tenant=tenant, start_date__lte=end, end_date__gte=start,
+        ).exists():
+            raise serializers.ValidationError("Fiscal years for this tenant cannot overlap.")
+        return FiscalYear.objects.create(tenant=tenant, **validated_data)
 
 
 class AccountingPeriodSerializer(serializers.ModelSerializer):
