@@ -160,10 +160,28 @@ class JournalEntryCreateSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         lines = validated_data.pop("lines")
+        tenant = self.context["tenant"]
+        # Serialize draft creation with fiscal-year/period closing. The initial
+        # serializer validation runs before this transaction obtains its locks,
+        # so repeat the critical checks against the locked records.
+        fiscal_year = FiscalYear.objects.select_for_update().get(
+            pk=validated_data["fiscal_year"].pk, tenant=tenant,
+        )
+        period = AccountingPeriod.objects.select_for_update().get(
+            pk=validated_data["period"].pk, fiscal_year=fiscal_year,
+        )
+        entry_date = validated_data["entry_date"]
+        if fiscal_year.status != FiscalYear.Status.OPEN or period.status != AccountingPeriod.Status.OPEN:
+            raise serializers.ValidationError("Journal entries can only be created in open fiscal years and periods.")
+        if not (
+            fiscal_year.start_date <= entry_date <= fiscal_year.end_date
+            and period.start_date <= entry_date <= period.end_date
+        ):
+            raise serializers.ValidationError({"entry_date": "Entry date must fall within the selected open period."})
         entry = JournalEntry.objects.create(
-            tenant=self.context["tenant"],
+            tenant=tenant,
             created_by=self.context["request"].user,
-            **validated_data,
+            **{**validated_data, "fiscal_year": fiscal_year, "period": period},
         )
         JournalLine.objects.bulk_create([JournalLine(entry=entry, **line) for line in lines])
         return entry
