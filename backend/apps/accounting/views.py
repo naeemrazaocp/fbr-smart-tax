@@ -89,9 +89,7 @@ class JournalEntryPostView(APIView):
         # Lock the fiscal year and period before the journal. Fiscal-year closing
         # takes the fiscal-year lock first, so posting and closing serialize safely.
         entry_scope = get_object_or_404(
-            JournalEntry.objects.filter(pk=entry_id, tenant=tenant)
-            .values("fiscal_year_id", "period_id")
-            .first() or {},
+            JournalEntry.objects.only("fiscal_year_id", "period_id"), pk=entry_id, tenant=tenant,
         )
         fiscal_year = get_object_or_404(
             FiscalYear.objects.select_for_update(), pk=entry_scope["fiscal_year_id"], tenant=tenant,
