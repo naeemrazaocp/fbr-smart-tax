@@ -500,6 +500,44 @@ class AccountingApiTests(TestCase):
         self.assertEqual(len(general.data["entries"]), 4)
 
 
+    def test_cash_flow_reports_do_not_ignore_untagged_counterpart_accounts(self):
+        income_group = AccountGroup.objects.create(
+            tenant=self.tenant, code="4700", name="Cash Flow Classification", account_type="income",
+        )
+        tagged = Account.objects.create(
+            tenant=self.tenant, group=income_group, code="4701", name="Tagged Revenue",
+            account_type="income", cash_flow_category="operating",
+        )
+        untagged = Account.objects.create(
+            tenant=self.tenant, group=income_group, code="4702", name="Untagged Revenue",
+            account_type="income",
+        )
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="JV-CF-MIXED", entry_date=date(2026, 12, 12),
+            narration="Mixed cash-flow mapping", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=entry, account=self.cash, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=entry, account=tagged, credit=Decimal("60.00"))
+        JournalLine.objects.create(entry=entry, account=untagged, credit=Decimal("40.00"))
+
+        params = {"start_date": "2026-12-01", "end_date": "2026-12-31"}
+        base = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/"
+        statement = self.client.get(base + "cash-flow/", params)
+        self.assertEqual(statement.status_code, 200)
+        self.assertEqual(statement.data["operating_cash_flow"], "0.00")
+        self.assertEqual(statement.data["unclassified_cash_flow"], "100.00")
+
+        trend = self.client.get(base + "cash-flow-trend/", params)
+        self.assertEqual(trend.status_code, 200)
+        self.assertEqual(trend.data["periods"][0]["operating_cash_flow"], "0.00")
+        self.assertEqual(trend.data["periods"][0]["unclassified_cash_flow"], "100.00")
+
+        comparative = self.client.get(base + "comparative-cash-flow/", params)
+        self.assertEqual(comparative.status_code, 200)
+        self.assertEqual(comparative.data["metrics"]["operating_cash_flow"]["current"], "0.00")
+        self.assertEqual(comparative.data["metrics"]["unclassified_cash_flow"]["current"], "100.00")
+
     def test_opening_balances_post_once_and_are_tenant_scoped(self):
         AccountingPeriod.objects.create(
             fiscal_year=self.year, name="January 2026",
