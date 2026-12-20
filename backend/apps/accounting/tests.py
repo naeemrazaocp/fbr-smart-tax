@@ -1194,7 +1194,7 @@ class AccountingApiTests(TestCase):
 
         base = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/"
         params = {"start_date": "2026-12-10", "end_date": "2026-12-31"}
-        statement = self.client.get(base + "cash-flow-statement/", params)
+        statement = self.client.get(base + "cash-flow/", params)
         self.assertEqual(statement.status_code, 200, statement.data)
         self.assertEqual(statement.data["unclassified_cash_flow"], "75.00")
         self.assertEqual(statement.data["closing_cash_and_bank"], "75.00")
