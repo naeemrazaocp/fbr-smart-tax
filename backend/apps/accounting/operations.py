@@ -163,6 +163,23 @@ class ReverseJournalView(APIView):
     @transaction.atomic
     def post(self, request, tenant_id, entry_id):
         tenant = tenant_for(tenant_id)
+        reversal_date_raw = request.data.get("entry_date")
+        from django.utils.dateparse import parse_date
+        reversal_date = parse_date(reversal_date_raw) if reversal_date_raw else timezone.localdate()
+        if not reversal_date:
+            raise ValidationError({"entry_date": "Use YYYY-MM-DD."})
+        # Use the same year -> period -> journal lock order as normal posting
+        # and fiscal-year closing to avoid close/reversal races and deadlocks.
+        year = get_object_or_404(
+            FiscalYear.objects.select_for_update(),
+            tenant=tenant, status=FiscalYear.Status.OPEN,
+            start_date__lte=reversal_date, end_date__gte=reversal_date,
+        )
+        period = get_object_or_404(
+            AccountingPeriod.objects.select_for_update(),
+            fiscal_year=year, start_date__lte=reversal_date,
+            end_date__gte=reversal_date, status=AccountingPeriod.Status.OPEN,
+        )
         original = get_object_or_404(
             JournalEntry.objects.select_for_update().prefetch_related("lines"),
             pk=entry_id, tenant=tenant,
@@ -171,13 +188,6 @@ class ReverseJournalView(APIView):
             raise ValidationError("Only posted journals can be reversed.")
         if hasattr(original, "reversal_entry"):
             raise ValidationError("This journal already has a reversal.")
-        reversal_date_raw = request.data.get("entry_date")
-        from django.utils.dateparse import parse_date
-        reversal_date = parse_date(reversal_date_raw) if reversal_date_raw else timezone.localdate()
-        if not reversal_date:
-            raise ValidationError({"entry_date": "Use YYYY-MM-DD."})
-        year = get_object_or_404(FiscalYear, tenant=tenant, status=FiscalYear.Status.OPEN, start_date__lte=reversal_date, end_date__gte=reversal_date)
-        period = period_for_date(year, reversal_date)
         reversal = JournalEntry.objects.create(
             tenant=tenant, fiscal_year=year, period=period,
             entry_number=journal_number(tenant, "REV"), entry_date=reversal_date,
