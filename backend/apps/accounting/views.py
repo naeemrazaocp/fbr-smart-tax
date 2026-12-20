@@ -86,18 +86,31 @@ class JournalEntryPostView(APIView):
     @transaction.atomic
     def post(self, request, tenant_id, entry_id):
         tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
+        # Lock the fiscal year and period before the journal. Fiscal-year closing
+        # takes the fiscal-year lock first, so posting and closing serialize safely.
+        entry_scope = get_object_or_404(
+            JournalEntry.objects.filter(pk=entry_id, tenant=tenant)
+            .values("fiscal_year_id", "period_id")
+            .first() or {},
+        )
+        fiscal_year = get_object_or_404(
+            FiscalYear.objects.select_for_update(), pk=entry_scope["fiscal_year_id"], tenant=tenant,
+        )
+        period = get_object_or_404(
+            AccountingPeriod.objects.select_for_update(), pk=entry_scope["period_id"], fiscal_year=fiscal_year,
+        )
         entry = get_object_or_404(
-            JournalEntry.objects.select_for_update().select_related("fiscal_year", "period").prefetch_related("lines__account"),
-            pk=entry_id, tenant=tenant,
+            JournalEntry.objects.select_for_update().prefetch_related("lines__account"),
+            pk=entry_id, tenant=tenant, fiscal_year=fiscal_year, period=period,
         )
         if entry.status != JournalEntry.Status.DRAFT:
             raise ValidationError("Only draft journal entries can be posted.")
-        if entry.fiscal_year.status != FiscalYear.Status.OPEN or entry.period.status != AccountingPeriod.Status.OPEN:
+        if fiscal_year.status != FiscalYear.Status.OPEN or period.status != AccountingPeriod.Status.OPEN:
             raise ValidationError("The fiscal year and accounting period must both be open.")
         if (
-            entry.period.fiscal_year_id != entry.fiscal_year_id
-            or not (entry.fiscal_year.start_date <= entry.entry_date <= entry.fiscal_year.end_date)
-            or not (entry.period.start_date <= entry.entry_date <= entry.period.end_date)
+            period.fiscal_year_id != fiscal_year.id
+            or not (fiscal_year.start_date <= entry.entry_date <= fiscal_year.end_date)
+            or not (period.start_date <= entry.entry_date <= period.end_date)
         ):
             raise ValidationError("Journal entry date must fall within its selected fiscal year and accounting period.")
         lines = list(entry.lines.all())
