@@ -29,6 +29,16 @@ class AccountingApiTests(TestCase):
         self.period = AccountingPeriod.objects.create(fiscal_year=self.year, name="December 2026", start_date=date(2026, 12, 1), end_date=date(2026, 12, 31))
 
 
+    def test_overlapping_fiscal_year_is_rejected(self):
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/fiscal-years/"
+        response = self.client.post(url, {
+            "name": "Overlapping FY",
+            "start_date": "2026-07-01",
+            "end_date": "2027-06-30",
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(FiscalYear.objects.filter(tenant=self.tenant).count(), 1)
+
     def test_financial_kpi_ratios_use_posted_tenant_entries_and_guard_zero_denominators(self):
         income_group = AccountGroup.objects.create(tenant=self.tenant, code="4000", name="Income", account_type="income")
         income = Account.objects.create(tenant=self.tenant, group=income_group, code="4001", name="Sales", account_type="income")
