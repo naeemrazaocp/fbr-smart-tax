@@ -92,10 +92,10 @@ class JournalEntryPostView(APIView):
             JournalEntry.objects.only("fiscal_year_id", "period_id"), pk=entry_id, tenant=tenant,
         )
         fiscal_year = get_object_or_404(
-            FiscalYear.objects.select_for_update(), pk=entry_scope["fiscal_year_id"], tenant=tenant,
+            FiscalYear.objects.select_for_update(), pk=entry_scope.fiscal_year_id, tenant=tenant,
         )
         period = get_object_or_404(
-            AccountingPeriod.objects.select_for_update(), pk=entry_scope["period_id"], fiscal_year=fiscal_year,
+            AccountingPeriod.objects.select_for_update(), pk=entry_scope.period_id, fiscal_year=fiscal_year,
         )
         entry = get_object_or_404(
             JournalEntry.objects.select_for_update().prefetch_related("lines__account"),
