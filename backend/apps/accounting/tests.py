@@ -1178,6 +1178,36 @@ class AccountingApiTests(TestCase):
         self.assertEqual(forbidden.status_code, 403)
 
 
+    def test_cash_flow_reports_include_inactive_historical_cash_accounts(self):
+        old_cash = Account.objects.create(
+            tenant=self.tenant, group=self.group, code="1002", name="Former Cash",
+            account_type="asset", is_cash_account=True, is_active=False,
+        )
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="CF-INACTIVE-CASH", entry_date=date(2026, 12, 15),
+            narration="Historical cash account activity", created_by=self.user,
+            status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=entry, account=old_cash, debit=Decimal("75.00"))
+        JournalLine.objects.create(entry=entry, account=self.capital, credit=Decimal("75.00"))
+
+        base = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/"
+        params = {"start_date": "2026-12-10", "end_date": "2026-12-31"}
+        statement = self.client.get(base + "cash-flow-statement/", params)
+        self.assertEqual(statement.status_code, 200, statement.data)
+        self.assertEqual(statement.data["unclassified_cash_flow"], "75.00")
+        self.assertEqual(statement.data["closing_cash_and_bank"], "75.00")
+
+        trend = self.client.get(base + "cash-flow-trend/", params)
+        self.assertEqual(trend.status_code, 200, trend.data)
+        self.assertEqual(trend.data["periods"][0]["unclassified_cash_flow"], "75.00")
+        self.assertEqual(trend.data["periods"][0]["closing_cash_and_bank"], "75.00")
+
+        comparative = self.client.get(base + "comparative-cash-flow/", params)
+        self.assertEqual(comparative.status_code, 200, comparative.data)
+        self.assertEqual(comparative.data["metrics"]["unclassified_cash_flow"]["current"], "75.00")
+
     def test_monthly_cash_flow_trend_tracks_opening_and_closing_cash_and_limits_range(self):
         income_group = AccountGroup.objects.create(tenant=self.tenant, code="4350", name="Trend Cash Income", account_type="income")
         income = Account.objects.create(tenant=self.tenant, group=income_group, code="4351", name="Trend Cash Sales", account_type="income", cash_flow_category="operating")
