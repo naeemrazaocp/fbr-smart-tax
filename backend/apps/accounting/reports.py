@@ -238,7 +238,7 @@ class CashFlowStatementView(TenantReportView):
                 for line in lines if line.account_id not in cash_ids
             ]
             categories = set(counterpart_categories)
-            if counterpart_categories and len(categories) == 1 and None not in categories:
+            if counterpart_categories and all(counterpart_categories) and len(categories) == 1:
                 grouped[next(iter(categories))] += cash_delta
             else:
                 unclassified += cash_delta
@@ -302,7 +302,7 @@ class CashFlowTrendView(TenantReportView):
                 for line in lines if line.account_id not in cash_ids
             ]
             categories = set(counterpart_categories)
-            key = next(iter(categories)) if counterpart_categories and len(categories) == 1 and None not in categories else "unclassified"
+            key = next(iter(categories)) if counterpart_categories and all(counterpart_categories) and len(categories) == 1 else "unclassified"
             by_month[entry.entry_date.replace(day=1)][key] += cash_delta
         periods = []
         while month_cursor <= last_month:
@@ -463,7 +463,7 @@ class ComparativeCashFlowView(TenantReportView):
                     continue
                 counterpart_categories = [line.account.cash_flow_category for line in lines if line.account_id not in cash_ids]
                 categories = set(counterpart_categories)
-                if counterpart_categories and len(categories) == 1 and None not in categories:
+                if counterpart_categories and all(counterpart_categories) and len(categories) == 1:
                     grouped[next(iter(categories))] += cash_delta
                 else:
                     unclassified += cash_delta
