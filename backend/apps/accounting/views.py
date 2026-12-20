@@ -94,6 +94,12 @@ class JournalEntryPostView(APIView):
             raise ValidationError("Only draft journal entries can be posted.")
         if entry.fiscal_year.status != FiscalYear.Status.OPEN or entry.period.status != AccountingPeriod.Status.OPEN:
             raise ValidationError("The fiscal year and accounting period must both be open.")
+        if (
+            entry.period.fiscal_year_id != entry.fiscal_year_id
+            or not (entry.fiscal_year.start_date <= entry.entry_date <= entry.fiscal_year.end_date)
+            or not (entry.period.start_date <= entry.entry_date <= entry.period.end_date)
+        ):
+            raise ValidationError("Journal entry date must fall within its selected fiscal year and accounting period.")
         lines = list(entry.lines.all())
         if len(lines) < 2:
             raise ValidationError("A journal entry must contain at least two lines.")
