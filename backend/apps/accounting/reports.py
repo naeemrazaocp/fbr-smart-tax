@@ -211,7 +211,7 @@ class CashFlowStatementView(TenantReportView):
         if not start or not end:
             raise ValidationError("Both start_date and end_date are required for the Cash Flow Statement.")
         tenant = self.get_tenant()
-        cash_accounts = Account.objects.filter(tenant=tenant, is_active=True, is_cash_account=True)
+        cash_accounts = Account.objects.filter(tenant=tenant, is_cash_account=True)
         cash_ids = list(cash_accounts.values_list("id", flat=True))
         if not cash_ids:
             raise ValidationError("Mark at least one Chart of Accounts record as a cash/bank account first.")
@@ -274,7 +274,7 @@ class CashFlowTrendView(TenantReportView):
             raise ValidationError("Monthly Cash Flow Trend is limited to 24 calendar months.")
         tenant = self.get_tenant()
         cash_ids = list(Account.objects.filter(
-            tenant=tenant, is_active=True, is_cash_account=True,
+            tenant=tenant, is_cash_account=True,
         ).values_list("id", flat=True))
         if not cash_ids:
             raise ValidationError("Mark at least one Chart of Accounts record as a cash/bank account first.")
@@ -440,7 +440,7 @@ class ComparativeCashFlowView(TenantReportView):
         period_days = (end - start).days + 1
         previous_end = start - timedelta(days=1)
         previous_start = previous_end - timedelta(days=period_days - 1)
-        cash_ids = list(Account.objects.filter(tenant=tenant, is_active=True, is_cash_account=True).values_list('id', flat=True))
+        cash_ids = list(Account.objects.filter(tenant=tenant, is_cash_account=True).values_list('id', flat=True))
         if not cash_ids:
             raise ValidationError("Mark at least one Chart of Accounts record as a cash/bank account first.")
 
