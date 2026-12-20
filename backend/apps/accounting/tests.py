@@ -1258,3 +1258,19 @@ class AccountingApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["previous_as_of_date"], "2023-02-28")
         self.assertIsNone(response.data["assets"]["variance_percent"])
+
+    def test_accounting_period_cannot_be_created_in_closed_fiscal_year(self):
+        self.year.status = FiscalYear.Status.CLOSED
+        self.year.save(update_fields=["status"])
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/periods/",
+            {
+                "fiscal_year": self.year.id,
+                "name": "Late Period",
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-31",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(AccountingPeriod.objects.filter(fiscal_year=self.year, name="Late Period").exists())
