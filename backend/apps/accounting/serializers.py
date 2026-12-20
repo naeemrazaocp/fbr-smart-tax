@@ -88,8 +88,28 @@ class AccountingPeriodSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"status": "A closed period cannot be reopened through this API."})
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
-        return AccountingPeriod.objects.create(**validated_data)
+        # Fiscal-year closing locks the same parent row before closing periods.
+        # Lock and recheck it here so a period cannot be added concurrently to
+        # a year that is being closed.
+        fiscal_year = FiscalYear.objects.select_for_update().get(
+            pk=validated_data["fiscal_year"].pk,
+            tenant=self.context["tenant"],
+        )
+        if fiscal_year.status != FiscalYear.Status.OPEN:
+            raise serializers.ValidationError(
+                {"fiscal_year": "Accounting periods can only be created in an open fiscal year."}
+            )
+        start = validated_data["start_date"]
+        end = validated_data["end_date"]
+        if start < fiscal_year.start_date or end > fiscal_year.end_date or start > end:
+            raise serializers.ValidationError("Period dates must be inside the selected fiscal year.")
+        if AccountingPeriod.objects.filter(
+            fiscal_year=fiscal_year, start_date__lte=end, end_date__gte=start,
+        ).exists():
+            raise serializers.ValidationError("Accounting periods cannot overlap.")
+        return AccountingPeriod.objects.create(**{**validated_data, "fiscal_year": fiscal_year})
 
 
 class JournalLineSerializer(serializers.ModelSerializer):
