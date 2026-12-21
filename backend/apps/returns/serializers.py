@@ -85,11 +85,17 @@ class PurchaseReturnCreateSerializer(serializers.ModelSerializer):
         lines = validated_data.pop("lines")
         note = PurchaseReturn.objects.create(tenant=self.context["tenant"], created_by=self.context["request"].user, **validated_data)
         total = Decimal("0.00")
+        tax_total = Decimal("0.00")
         for item in lines:
             source = item["invoice_line"]
             value = (item["quantity"] * source.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            PurchaseReturnLine.objects.create(purchase_return=note, invoice_line=source, quantity=item["quantity"], unit_cost=source.unit_cost, line_total=value)
+            tax_amount = Decimal("0.00")
+            if source.tax_code_id and source.quantity:
+                tax_amount = (source.tax_amount * item["quantity"] / source.quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            PurchaseReturnLine.objects.create(purchase_return=note, invoice_line=source, quantity=item["quantity"], unit_cost=source.unit_cost, line_total=value, tax_amount=tax_amount)
             total += value
+            tax_total += tax_amount
         note.subtotal = total
-        note.save(update_fields=["subtotal"])
+        note.tax_total = tax_total
+        note.save(update_fields=["subtotal", "tax_total"])
         return note
