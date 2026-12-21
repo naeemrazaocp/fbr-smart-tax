@@ -1,5 +1,6 @@
 from decimal import Decimal, ROUND_HALF_UP
 from rest_framework import serializers
+from django.db.models import Sum
 from apps.accounting.models import Account
 from apps.sales.models import SalesInvoice, SalesInvoiceLine
 from apps.purchasing.models import PurchaseInvoice, PurchaseInvoiceLine
@@ -90,8 +91,16 @@ class PurchaseReturnCreateSerializer(serializers.ModelSerializer):
             source = item["invoice_line"]
             value = (item["quantity"] * source.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             tax_amount = Decimal("0.00")
-            if source.tax_code_id and source.quantity:
-                tax_amount = (source.tax_amount * item["quantity"] / source.quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if source.tax_code_id and source.tax_amount and source.quantity:
+                prior = PurchaseReturnLine.objects.filter(
+                    invoice_line=source, purchase_return__status=PurchaseReturn.Status.POSTED
+                ).aggregate(quantity=Sum("quantity"), tax=Sum("tax_amount"))
+                prior_quantity = prior["quantity"] or Decimal("0.000")
+                prior_tax = prior["tax"] or Decimal("0.00")
+                cumulative_tax = (
+                    source.tax_amount * (prior_quantity + item["quantity"]) / source.quantity
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                tax_amount = cumulative_tax - prior_tax
             PurchaseReturnLine.objects.create(purchase_return=note, invoice_line=source, quantity=item["quantity"], unit_cost=source.unit_cost, line_total=value, tax_amount=tax_amount)
             total += value
             tax_total += tax_amount
