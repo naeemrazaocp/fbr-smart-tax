@@ -147,6 +147,14 @@ class InventoryApiTests(TestCase):
             "GRN-STAFF", StockMovement.MovementType.RECEIPT, "2.000"
         )
         self.assertEqual(movement_response.status_code, 201, movement_response.data)
+        post_response = self.client.post(
+            self.base + f"movements/{movement_response.data['id']}/post/"
+        )
+        self.assertEqual(post_response.status_code, 403, post_response.data)
+        self.assertEqual(
+            StockMovement.objects.get(pk=movement_response.data["id"]).status,
+            StockMovement.Status.DRAFT,
+        )
 
     def test_configured_inventory_movements_create_linked_accounting_journals(self):
         account_specs = [
