@@ -230,11 +230,11 @@ These reports use the existing single-invoice allocation model and pre-tax invoi
 
 The tenant-scoped Returns API is available under \`/api/v1/tenants/{tenant_id}/returns/\`:
 - \`GET, POST credit-notes/\` and \`POST credit-notes/{note_id}/post/\` — issue customer credit notes against posted sales invoices, restore returned stock at the original sale cost, and post Sales Returns/Receivable and Inventory/COGS journals.
-- \`GET, POST purchase-returns/\` and \`POST purchase-returns/{return_id}/post/\` — return received goods against posted purchase invoices at moving weighted-average cost and reduce supplier payable.
+- \`GET, POST purchase-returns/\` and \`POST purchase-returns/{return_id}/post/\` — return received goods against posted purchase invoices; reduce inventory at moving weighted-average carrying value, supplier payable at original invoice price, reverse proportional input tax, and post any difference to a configured purchase-price variance expense account.
 - Cumulative returned quantities cannot exceed the original invoice quantities.
 - Posting is atomic and creates audit events; only Owner, Administrator, and Accountant roles can create or post returns.
 
-Returns are pre-tax and single-currency. Tax reversals, FBR digital credit-note reporting, and settlement of credit balances are future work. See [Returns Core documentation](docs/returns-core.md).
+Returns are single-currency. Sales credit notes reverse original output tax and purchase returns reverse proportional original input tax. Purchase returns require a configured variance expense account when invoice return value differs from inventory carrying value. FBR digital credit-note reporting and settlement of credit balances remain future work. See [Returns Core documentation](docs/returns-core.md).
 
 
 ### Phase 1.21 — Configurable Tax Management Foundation
@@ -250,7 +250,7 @@ Rates are tenant-configurable; no statutory Pakistan/FBR percentage is preloaded
 
 ### Phase 1.22 — Sales/Purchase Tax Posting and Credit-Note Reversal
 
-Sales and purchase invoice lines can optionally reference tenant-configured output/input tax codes. The selected effective rate and tax amount are stored as immutable line snapshots. Sales posting debits receivables gross and credits output tax; purchase posting debits recoverable input tax separately while keeping tax out of inventory cost. Sales credit notes reverse the original line's tax snapshot. Withholding settlement, purchase-return tax reversal, statutory tax returns, and FBR electronic invoicing remain future work. See [Sales and Purchase Tax Integration](docs/invoice-tax-integration.md).
+Sales and purchase invoice lines can optionally reference tenant-configured output/input tax codes. The selected effective rate and tax amount are stored as immutable line snapshots. Sales posting debits receivables gross and credits output tax; purchase posting debits recoverable input tax separately while keeping tax out of inventory cost. Sales credit notes reverse the original line's tax snapshot, and purchase returns reverse the original input-tax snapshot proportionally with cumulative rounding reconciliation. Statutory tax returns and FBR electronic invoicing remain future work. See [Sales and Purchase Tax Integration](docs/invoice-tax-integration.md).
 
 
 ### Phase 1.23 — Withholding Tax on Customer Receipts & Supplier Payments
