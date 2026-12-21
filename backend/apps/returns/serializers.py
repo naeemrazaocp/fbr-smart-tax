@@ -65,7 +65,7 @@ class PurchaseReturnCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PurchaseReturn
-        fields = ["id", "original_invoice", "return_number", "return_date", "subtotal", "status", "lines"]
+        fields = ["id", "original_invoice", "return_number", "return_date", "subtotal", "tax_total", "status", "lines"]
         read_only_fields = ["id", "subtotal", "status"]
 
     def validate(self, attrs):
