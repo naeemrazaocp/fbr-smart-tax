@@ -82,6 +82,10 @@ class InventoryAccountMapping(models.Model):
     adjustment_loss_account = models.ForeignKey(
         "accounting.Account", on_delete=models.PROTECT, related_name="inventory_loss_mappings"
     )
+    purchase_price_variance_account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, related_name="inventory_purchase_price_variance_mappings",
+        null=True, blank=True,
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
 
