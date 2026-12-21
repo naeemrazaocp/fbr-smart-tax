@@ -66,6 +66,9 @@ class AccountApiTests(APITestCase):
 
 class AccountThrottleTests(APITestCase):
     @override_settings(REST_FRAMEWORK={
+        "DEFAULT_THROTTLE_CLASSES": [
+            "rest_framework.throttling.ScopedRateThrottle",
+        ],
         "DEFAULT_THROTTLE_RATES": {"registration": "1/min"},
     })
     def test_registration_is_rate_limited(self):
