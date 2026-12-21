@@ -214,6 +214,61 @@ class PurchaseReturnApiTests(PurchasingApiTests):
         )
 
 
+    def _create_purchase_price_variance_return(self, first_cost, second_cost, return_number):
+        first = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": f"{return_number}-A", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": str(first_cost)}],
+        }, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        first_post = self.client.post(self.base + f"invoices/{first.data['id']}/post/")
+        self.assertEqual(first_post.status_code, 200, first_post.data)
+        second = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": f"{return_number}-B", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": str(second_cost)}],
+        }, format="json")
+        self.assertEqual(second.status_code, 201, second.data)
+        second_post = self.client.post(self.base + f"invoices/{second.data['id']}/post/")
+        self.assertEqual(second_post.status_code, 200, second_post.data)
+        invoice = PurchaseInvoice.objects.get(pk=first.data["id"])
+        draft = self.client.post(f"/api/v1/tenants/{self.tenant.id}/returns/purchase-returns/", {
+            "original_invoice": invoice.id, "return_number": return_number,
+            "return_date": "2026-12-14",
+            "lines": [{"invoice_line": invoice.lines.get().id, "quantity": "1.000"}],
+        }, format="json")
+        self.assertEqual(draft.status_code, 201, draft.data)
+        return draft.data["id"]
+
+    def test_purchase_return_posts_favourable_price_variance_as_credit(self):
+        from apps.returns.models import PurchaseReturn
+        return_id = self._create_purchase_price_variance_return("20.0000", "10.0000", "PR-VAR-FAV")
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        response = self.client.post(base + f"purchase-returns/{return_id}/post/")
+        self.assertEqual(response.status_code, 200, response.data)
+        note = PurchaseReturn.objects.get(pk=return_id)
+        self.assertEqual(Decimal(response.data["inventory_carrying_value"]), Decimal("15.00"))
+        self.assertEqual(Decimal(response.data["purchase_price_variance"]), Decimal("5.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("20.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("15.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["5300"]).credit, Decimal("5.00"))
+
+    def test_purchase_return_requires_variance_account_and_rolls_back_on_missing_mapping(self):
+        from apps.inventory.models import InventoryAccountMapping, StockMovement
+        from apps.returns.models import PurchaseReturn
+        return_id = self._create_purchase_price_variance_return("10.0000", "20.0000", "PR-VAR-NO-ACCOUNT")
+        mapping = InventoryAccountMapping.objects.get(tenant=self.tenant)
+        mapping.purchase_price_variance_account = None
+        mapping.save(update_fields=["purchase_price_variance_account"])
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/returns/purchase-returns/{return_id}/post/"
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        note = PurchaseReturn.objects.get(pk=return_id)
+        self.assertEqual(note.status, PurchaseReturn.Status.DRAFT)
+        self.assertIsNone(note.stock_movement_id)
+        self.assertFalse(StockMovement.objects.filter(reference=f"PRN-{return_id}").exists())
+
     def test_purchase_return_posts_price_variance_between_invoice_cost_and_moving_average(self):
         first = self.client.post(self.base + "invoices/", {
             "supplier": self.supplier_id, "warehouse": self.warehouse.id,
