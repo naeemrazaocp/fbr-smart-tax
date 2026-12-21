@@ -10,6 +10,7 @@ from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from .models import Membership, Tenant, TenantInvitation
 from .permissions import IsActiveTenantMember, IsTenantAdmin
@@ -130,6 +131,8 @@ class TenantMemberDetailView(APIView):
 
 class TenantInvitationListCreateView(APIView):
     permission_classes = [IsAuthenticated, IsTenantAdmin]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "tenant_invitation"
 
     def get(self, request, tenant_id):
         tenant = get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
@@ -181,6 +184,8 @@ class TenantInvitationListCreateView(APIView):
 
 class AcceptTenantInvitationView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "tenant_invitation_accept"
 
     @transaction.atomic
     def post(self, request):
