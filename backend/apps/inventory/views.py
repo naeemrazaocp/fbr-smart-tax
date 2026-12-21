@@ -98,7 +98,9 @@ class StockMovementListCreateView(TenantInventoryMixin, generics.ListCreateAPIVi
 
 
 class StockMovementPostView(APIView):
-    permission_classes = [InventoryAccessPermission]
+    # Staff may prepare stock movements, but only finance-authorized roles may post them.
+    # Enforce this at the endpoint even when GL mapping is not configured.
+    permission_classes = [InventorySetupPermission]
 
     @transaction.atomic
     def post(self, request, tenant_id, movement_id):
