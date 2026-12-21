@@ -5,7 +5,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("accounting", "0002_initial"),
-        ("inventory", "0002_inventory_accounting"),
+        ("inventory", "0003_stock_return_types"),
     ]
 
     operations = [
