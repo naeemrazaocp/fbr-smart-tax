@@ -156,7 +156,7 @@ class PurchaseReturnPostView(APIView):
         if set(tax_by_code) != set(mapped):
             raise ValidationError("Every purchase-return tax code must have an input-tax account mapping.")
         for mapping_item in mapped.values():
-            if mapping_item.tax_code.tax_type != "input_sales_tax" or mapping_item.account.tenant_id != tenant.id or not mapping_item.account.is_active or not mapping_item.account.allow_posting:
+            if mapping_item.tax_code.tenant_id != tenant.id or mapping_item.tax_code.tax_type != "input_sales_tax" or mapping_item.account.tenant_id != tenant.id or not mapping_item.account.is_active or not mapping_item.account.allow_posting:
                 raise ValidationError("A purchase-return input-tax account mapping is unavailable.")
         PurchaseReturnLine.objects.bulk_update(lines, ["tax_amount"])
         movement = StockMovement.objects.create(
@@ -192,4 +192,4 @@ class PurchaseReturnPostView(APIView):
         note.posted_at = timezone.now()
         note.save(update_fields=["subtotal", "tax_total", "status", "stock_movement", "journal_entry", "posted_at"])
         AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="purchase_return_posted", object_type="PurchaseReturn", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(cost_value), "tax_total": str(note.tax_total)})
-        return Response({"id": note.id, "return_number": note.return_number, "status": note.status, "subtotal": str(note.subtotal), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
+        return Response({"id": note.id, "return_number": note.return_number, "status": note.status, "subtotal": str(note.subtotal), "tax_total": str(note.tax_total), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
