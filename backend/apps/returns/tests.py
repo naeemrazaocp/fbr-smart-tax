@@ -212,3 +212,44 @@ class PurchaseReturnApiTests(PurchasingApiTests):
             PurchaseReturn.objects.filter(original_invoice=invoice, status=PurchaseReturn.Status.POSTED).aggregate(total=Sum("tax_total"))["total"],
             invoice.tax_total,
         )
+
+
+    def test_purchase_return_posts_price_variance_between_invoice_cost_and_moving_average(self):
+        first = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "SUP-VAR-001", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "10.0000"}],
+        }, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(self.client.post(self.base + f"invoices/{first.data['id']}/post/").status_code, 200)
+
+        second = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "SUP-VAR-002", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "10.000", "unit_cost": "20.0000"}],
+        }, format="json")
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertEqual(self.client.post(self.base + f"invoices/{second.data['id']}/post/").status_code, 200)
+
+        original = PurchaseInvoice.objects.get(pk=first.data["id"])
+        source_line = original.lines.get()
+        returns_base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        draft = self.client.post(returns_base + "purchase-returns/", {
+            "original_invoice": original.id,
+            "return_number": "PR-VAR-001",
+            "return_date": "2026-12-14",
+            "lines": [{"invoice_line": source_line.id, "quantity": "1.000"}],
+        }, format="json")
+        self.assertEqual(draft.status_code, 201, draft.data)
+
+        posted = self.client.post(returns_base + f"purchase-returns/{draft.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        note = PurchaseReturn.objects.get(pk=draft.data["id"])
+
+        # Invoice cost is 10.00; moving-average carrying value is 15.00.
+        self.assertEqual(note.subtotal, Decimal("10.00"))
+        self.assertEqual(Decimal(posted.data["inventory_carrying_value"]), Decimal("15.00"))
+        self.assertEqual(Decimal(posted.data["purchase_price_variance"]), Decimal("-5.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("10.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("15.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["5200"]).debit, Decimal("5.00"))
