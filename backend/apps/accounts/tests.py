@@ -63,27 +63,35 @@ class AccountApiTests(APITestCase):
         self.assertTrue(user.check_password("New-Strong-Pass-984!"))
 
 
-
 class AccountThrottleTests(APITestCase):
-    @override_settings(REST_FRAMEWORK={
-        "DEFAULT_THROTTLE_CLASSES": [
-            "rest_framework.throttling.ScopedRateThrottle",
-        ],
-        "DEFAULT_THROTTLE_RATES": {"registration": "1/min"},
-    })
+    @override_settings(
+        REST_FRAMEWORK={
+            "DEFAULT_THROTTLE_CLASSES": [
+                "rest_framework.throttling.ScopedRateThrottle",
+            ],
+            "DEFAULT_THROTTLE_RATES": {"registration": "1/min"},
+        },
+        CACHES={
+            "default": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "account-registration-throttle-tests",
+            }
+        },
+    )
     def test_registration_is_rate_limited(self):
         cache.clear()
+        headers = {"HTTP_X_FORWARDED_FOR": "203.0.113.10"}
         payload = {
             "username": "throttle-user",
             "email": "throttle@example.test",
             "password": "Unique-Strong-Pass-984!",
         }
-        first = self.client.post(reverse("account-register"), payload, format="json")
+        first = self.client.post(reverse("account-register"), payload, format="json", **headers)
         second_payload = {
             "username": "throttle-user-two",
             "email": "throttle-two@example.test",
             "password": "Unique-Strong-Pass-984!",
         }
-        second = self.client.post(reverse("account-register"), second_payload, format="json")
+        second = self.client.post(reverse("account-register"), second_payload, format="json", **headers)
         self.assertEqual(first.status_code, status.HTTP_201_CREATED)
         self.assertEqual(second.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
