@@ -35,6 +35,7 @@ class PurchasingApiTests(TestCase):
             ("5100", "Cost of Goods Sold", AccountGroup.AccountType.EXPENSE),
             ("4100", "Adjustment Gain", AccountGroup.AccountType.INCOME),
             ("5200", "Adjustment Loss", AccountGroup.AccountType.EXPENSE),
+            ("5300", "Purchase Price Variance", AccountGroup.AccountType.EXPENSE),
         ]
         for code, name, kind in specs:
             group = AccountGroup.objects.create(
@@ -50,7 +51,7 @@ class PurchasingApiTests(TestCase):
             cost_of_goods_sold_account=self.accounts["5100"],
             adjustment_gain_account=self.accounts["4100"],
             adjustment_loss_account=self.accounts["5200"],
-            purchase_price_variance_account=self.accounts["5200"],
+            purchase_price_variance_account=self.accounts["5300"],
         )
         year = FiscalYear.objects.create(
             tenant=self.tenant, name="FY 2026", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31)
