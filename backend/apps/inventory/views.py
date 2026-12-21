@@ -121,7 +121,10 @@ class StockMovementPostView(APIView):
             StockMovement.MovementType.ADJUSTMENT_OUT,
             StockMovement.MovementType.SUPPLIER_RETURN,
         )
-        for line in lines:
+        # Acquire product row locks in a stable order to reduce deadlocks when
+        # concurrent multi-product movements contain the same products in a
+        # different request order.
+        for line in sorted(lines, key=lambda item: item.product_id):
             product = Product.objects.select_for_update().get(pk=line.product_id, tenant=tenant)
             if not product.is_active:
                 raise ValidationError(f"Product {product.sku} is inactive.")
