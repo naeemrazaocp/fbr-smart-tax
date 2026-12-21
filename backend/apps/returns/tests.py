@@ -150,6 +150,7 @@ class PurchaseReturnApiTests(PurchasingApiTests):
 
     def test_taxable_purchase_return_reverses_input_tax_and_partial_rounding_reconciles(self):
         from apps.accounting.models import Account, AccountGroup
+        from django.db.models import Sum
         from apps.taxation.models import TaxAccountMapping, TaxCode, TaxRate
 
         tax_group = AccountGroup.objects.create(
@@ -201,6 +202,6 @@ class PurchaseReturnApiTests(PurchasingApiTests):
 
         self.assertEqual(tax_reversed, invoice.tax_total)
         self.assertEqual(
-            PurchaseReturn.objects.filter(original_invoice=invoice, status=PurchaseReturn.Status.POSTED).aggregate(total=__import__("django").db.models.Sum("tax_total"))["total"],
+            PurchaseReturn.objects.filter(original_invoice=invoice, status=PurchaseReturn.Status.POSTED).aggregate(total=Sum("tax_total"))["total"],
             invoice.tax_total,
         )
