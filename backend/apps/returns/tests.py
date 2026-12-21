@@ -192,6 +192,8 @@ class PurchaseReturnApiTests(PurchasingApiTests):
             self.assertEqual(draft.status_code, 201, draft.data)
             posted_return = self.client.post(base + f"purchase-returns/{draft.data['id']}/post/")
             self.assertEqual(posted_return.status_code, 200, posted_return.data)
+            self.assertIn("tax_total", draft.data)
+            self.assertIn("tax_total", posted_return.data)
             note = PurchaseReturn.objects.get(pk=draft.data["id"])
             tax_reversed += note.tax_total
             self.assertEqual(note.journal_entry.lines.get(account=tax_account).credit, note.tax_total)
