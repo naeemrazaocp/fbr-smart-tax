@@ -54,6 +54,7 @@ class PurchaseReturn(models.Model):
     return_number = models.CharField(max_length=60)
     return_date = models.DateField()
     subtotal = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    tax_total = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     stock_movement = models.OneToOneField("inventory.StockMovement", null=True, blank=True, on_delete=models.PROTECT, related_name="purchase_return")
     journal_entry = models.OneToOneField("accounting.JournalEntry", null=True, blank=True, on_delete=models.PROTECT, related_name="purchase_return")
@@ -72,6 +73,7 @@ class PurchaseReturnLine(models.Model):
     quantity = models.DecimalField(max_digits=18, decimal_places=3)
     unit_cost = models.DecimalField(max_digits=18, decimal_places=4)
     line_total = models.DecimalField(max_digits=18, decimal_places=2)
+    tax_amount = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
 
     class Meta:
         constraints = [
