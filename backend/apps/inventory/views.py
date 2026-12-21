@@ -175,6 +175,8 @@ class StockMovementPostView(APIView):
                 mapping.adjustment_gain_account,
                 mapping.adjustment_loss_account,
             ]
+            if mapping.purchase_price_variance_account:
+                accounts.append(mapping.purchase_price_variance_account)
             if any(
                 account.tenant_id != tenant.id or not account.is_active or not account.allow_posting
                 for account in accounts
