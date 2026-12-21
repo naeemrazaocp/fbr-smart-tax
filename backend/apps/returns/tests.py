@@ -147,3 +147,60 @@ class PurchaseReturnApiTests(PurchasingApiTests):
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("25.00"))
         stock = self.client.get(f"/api/v1/tenants/{self.tenant.id}/inventory/stock-on-hand/")
         self.assertEqual(stock.data["results"][0]["quantity_on_hand"], "8.000")
+
+    def test_taxable_purchase_return_reverses_input_tax_and_partial_rounding_reconciles(self):
+        from apps.accounting.models import Account, AccountGroup
+        from apps.taxation.models import TaxAccountMapping, TaxCode, TaxRate
+
+        tax_group = AccountGroup.objects.create(
+            tenant=self.tenant, code="GRETAX", name="Input Tax Assets",
+            account_type=AccountGroup.AccountType.ASSET,
+        )
+        tax_account = Account.objects.create(
+            tenant=self.tenant, group=tax_group, code="1301",
+            name="Input Tax Receivable", account_type=AccountGroup.AccountType.ASSET,
+        )
+        code = TaxCode.objects.create(
+            tenant=self.tenant, code="GST-RET", name="Input GST",
+            tax_type=TaxCode.TaxType.INPUT, applies_to=TaxCode.AppliesTo.PURCHASES,
+        )
+        TaxRate.objects.create(tax_code=code, rate=Decimal("18.0000"), effective_from="2026-01-01")
+        TaxAccountMapping.objects.create(tax_code=code, account=tax_account)
+
+        created = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "SUP-RET-TAX", "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "3.000", "unit_cost": "0.0333", "tax_code": code.id}],
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data["tax_total"], "0.02")
+        posted = self.client.post(self.base + f"invoices/{created.data['id']}/post/")
+        self.assertEqual(posted.status_code, 200, posted.data)
+        invoice = PurchaseInvoice.objects.get(pk=created.data["id"])
+        source_line = invoice.lines.get()
+        base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        tax_reversed = Decimal("0.00")
+
+        for index in range(1, 4):
+            draft = self.client.post(base + "purchase-returns/", {
+                "original_invoice": invoice.id,
+                "return_number": f"PR-TAX-{index}",
+                "return_date": "2026-12-14",
+                "lines": [{"invoice_line": source_line.id, "quantity": "1.000"}],
+            }, format="json")
+            self.assertEqual(draft.status_code, 201, draft.data)
+            posted_return = self.client.post(base + f"purchase-returns/{draft.data['id']}/post/")
+            self.assertEqual(posted_return.status_code, 200, posted_return.data)
+            note = PurchaseReturn.objects.get(pk=draft.data["id"])
+            tax_reversed += note.tax_total
+            self.assertEqual(note.journal_entry.lines.get(account=tax_account).credit, note.tax_total)
+            self.assertEqual(
+                note.journal_entry.lines.get(account=self.accounts["2101"]).debit,
+                note.subtotal + note.tax_total,
+            )
+
+        self.assertEqual(tax_reversed, invoice.tax_total)
+        self.assertEqual(
+            PurchaseReturn.objects.filter(original_invoice=invoice, status=PurchaseReturn.Status.POSTED).aggregate(total=__import__("django").db.models.Sum("tax_total"))["total"],
+            invoice.tax_total,
+        )
