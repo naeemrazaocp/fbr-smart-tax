@@ -116,7 +116,7 @@ class CreditNotePostView(APIView):
         note.posted_at = timezone.now()
         note.save(update_fields=["status", "stock_movement", "journal_entry", "posted_at"])
         AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="sales_credit_note_posted", object_type="CreditNote", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(note.subtotal)})
-        return Response({"id": note.id, "credit_note_number": note.credit_note_number, "status": note.status, "subtotal": str(note.subtotal), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
+        return Response({"id": note.id, "credit_note_number": note.credit_note_number, "status": note.status, "subtotal": str(note.subtotal), "tax_total": str(note.tax_total), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
 
 
 class PurchaseReturnPostView(APIView):
@@ -131,10 +131,34 @@ class PurchaseReturnPostView(APIView):
         invoice = PurchaseInvoice.objects.select_for_update().get(pk=note.original_invoice_id, tenant=tenant)
         if invoice.status != PurchaseInvoice.Status.POSTED:
             raise ValidationError("The original purchase invoice must be posted.")
-        lines = list(note.lines.select_related("invoice_line__product").all())
+        lines = list(note.lines.select_related("invoice_line__product", "invoice_line__tax_code").all())
         if not lines:
             raise ValidationError("A purchase return requires at least one line.")
         _check_return_quantities(lines, PurchaseReturnLine, "purchase_return", "invoice_line", "quantity")
+        tax_by_code = {}
+        for line in lines:
+            source = line.invoice_line
+            if not source.tax_code_id or not source.tax_amount:
+                line.tax_amount = Decimal("0.00")
+                continue
+            prior = PurchaseReturnLine.objects.filter(
+                invoice_line=source, purchase_return__status=PurchaseReturn.Status.POSTED
+            ).aggregate(quantity=Sum("quantity"), tax=Sum("tax_amount"))
+            prior_quantity = prior["quantity"] or Decimal("0.000")
+            prior_tax = prior["tax"] or Decimal("0.00")
+            cumulative_quantity = prior_quantity + line.quantity
+            cumulative_tax = (source.tax_amount * cumulative_quantity / source.quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            line.tax_amount = cumulative_tax - prior_tax
+            tax_by_code[source.tax_code_id] = tax_by_code.get(source.tax_code_id, Decimal("0.00")) + line.tax_amount
+        note.tax_total = sum(tax_by_code.values(), Decimal("0.00"))
+        mappings = TaxAccountMapping.objects.filter(tax_code_id__in=tax_by_code).select_related("account", "tax_code")
+        mapped = {item.tax_code_id: item for item in mappings}
+        if set(tax_by_code) != set(mapped):
+            raise ValidationError("Every purchase-return tax code must have an input-tax account mapping.")
+        for mapping_item in mapped.values():
+            if mapping_item.tax_code.tax_type != "input_sales_tax" or mapping_item.account.tenant_id != tenant.id or not mapping_item.account.is_active or not mapping_item.account.allow_posting:
+                raise ValidationError("A purchase-return input-tax account mapping is unavailable.")
+        PurchaseReturnLine.objects.bulk_update(lines, ["tax_amount"])
         movement = StockMovement.objects.create(
             tenant=tenant, warehouse=invoice.warehouse, movement_type=StockMovement.MovementType.SUPPLIER_RETURN,
             reference=f"PRN-{note.id}", movement_date=note.return_date, notes=f"Purchase return {note.return_number}", created_by=request.user,
@@ -153,15 +177,19 @@ class PurchaseReturnPostView(APIView):
         payable = invoice.supplier.payable_account
         clearing = invoice.stock_movement.journal_entry.lines.filter(credit__gt=0).first().account
         journal = JournalEntry.objects.create(tenant=tenant, fiscal_year=year, period=period, entry_number=f"PRN-{note.id}", entry_date=note.return_date, narration=f"Purchase return {note.return_number}"[:500], status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal")
-        JournalLine.objects.bulk_create([
-            JournalLine(entry=journal, account=payable, debit=cost_value, description=f"Reduce supplier payable {invoice.supplier.name}"[:240]),
+        journal_lines = [
+            JournalLine(entry=journal, account=payable, debit=cost_value + note.tax_total, description=f"Reduce supplier payable {invoice.supplier.name}"[:240]),
             JournalLine(entry=journal, account=clearing, credit=cost_value, description=f"Supplier return {note.return_number}"),
-        ])
+        ]
+        for code_id, tax_amount in tax_by_code.items():
+            mapping_item = mapped[code_id]
+            journal_lines.append(JournalLine(entry=journal, account=mapping_item.account, credit=tax_amount, description=f"Reverse input tax {mapping_item.tax_code.code}"))
+        JournalLine.objects.bulk_create(journal_lines)
         note.subtotal = cost_value
         note.status = PurchaseReturn.Status.POSTED
         note.stock_movement = movement
         note.journal_entry = journal
         note.posted_at = timezone.now()
-        note.save(update_fields=["subtotal", "status", "stock_movement", "journal_entry", "posted_at"])
-        AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="purchase_return_posted", object_type="PurchaseReturn", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(cost_value)})
+        note.save(update_fields=["subtotal", "tax_total", "status", "stock_movement", "journal_entry", "posted_at"])
+        AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="purchase_return_posted", object_type="PurchaseReturn", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(cost_value), "tax_total": str(note.tax_total)})
         return Response({"id": note.id, "return_number": note.return_number, "status": note.status, "subtotal": str(note.subtotal), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
