@@ -187,6 +187,7 @@ class PurchaseReturnApiTests(PurchasingApiTests):
                 "original_invoice": invoice.id,
                 "return_number": f"PR-TAX-{index}",
                 "return_date": "2026-12-14",
+                "tax_total": "999.99",
                 "lines": [{"invoice_line": source_line.id, "quantity": "1.000"}],
             }, format="json")
             self.assertEqual(draft.status_code, 201, draft.data)
@@ -196,6 +197,8 @@ class PurchaseReturnApiTests(PurchasingApiTests):
             self.assertIn("tax_total", posted_return.data)
             note = PurchaseReturn.objects.get(pk=draft.data["id"])
             self.assertEqual(Decimal(draft.data["tax_total"]), note.tax_total)
+            if index == 1:
+                self.assertNotEqual(note.tax_total, Decimal("999.99"))
             self.assertEqual(Decimal(posted_return.data["tax_total"]), note.tax_total)
             tax_reversed += note.tax_total
             self.assertEqual(note.journal_entry.lines.get(account=tax_account).credit, note.tax_total)
