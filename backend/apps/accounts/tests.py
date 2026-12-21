@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.test import override_settings
@@ -60,3 +61,26 @@ class AccountApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         user.refresh_from_db()
         self.assertTrue(user.check_password("New-Strong-Pass-984!"))
+
+
+
+class AccountThrottleTests(APITestCase):
+    @override_settings(REST_FRAMEWORK={
+        "DEFAULT_THROTTLE_RATES": {"registration": "1/min"},
+    })
+    def test_registration_is_rate_limited(self):
+        cache.clear()
+        payload = {
+            "username": "throttle-user",
+            "email": "throttle@example.test",
+            "password": "Unique-Strong-Pass-984!",
+        }
+        first = self.client.post(reverse("account-register"), payload, format="json")
+        second_payload = {
+            "username": "throttle-user-two",
+            "email": "throttle-two@example.test",
+            "password": "Unique-Strong-Pass-984!",
+        }
+        second = self.client.post(reverse("account-register"), second_payload, format="json")
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
