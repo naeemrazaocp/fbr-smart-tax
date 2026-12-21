@@ -10,7 +10,7 @@ class InventoryAccountMappingSerializer(serializers.ModelSerializer):
         fields = [
             "inventory_asset_account", "goods_received_clearing_account",
             "cost_of_goods_sold_account", "adjustment_gain_account",
-            "adjustment_loss_account", "updated_at",
+            "adjustment_loss_account", "purchase_price_variance_account", "updated_at",
         ]
         read_only_fields = ["updated_at"]
 
@@ -22,6 +22,7 @@ class InventoryAccountMappingSerializer(serializers.ModelSerializer):
             "cost_of_goods_sold_account": AccountGroup.AccountType.EXPENSE,
             "adjustment_gain_account": AccountGroup.AccountType.INCOME,
             "adjustment_loss_account": AccountGroup.AccountType.EXPENSE,
+            "purchase_price_variance_account": AccountGroup.AccountType.EXPENSE,
         }
         selected_accounts = [attrs.get(field, getattr(self.instance, field, None)) for field in expected_types]
         selected_ids = [account.pk for account in selected_accounts if account is not None]
@@ -29,6 +30,8 @@ class InventoryAccountMappingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Each inventory posting purpose must use a distinct general-ledger account.")
         for field, expected_type in expected_types.items():
             account = attrs.get(field, getattr(self.instance, field, None))
+            if account is None and field == "purchase_price_variance_account":
+                continue
             if account is None:
                 raise serializers.ValidationError({field: "This account mapping is required."})
             if account.tenant_id != tenant.id:
