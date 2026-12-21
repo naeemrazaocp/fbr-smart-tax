@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounting.models import AccountingAuditEvent, JournalEntry, JournalLine
-from apps.inventory.models import StockMovement, StockMovementLine
+from apps.inventory.models import InventoryAccountMapping, StockMovement, StockMovementLine
 from apps.inventory.views import StockMovementPostView
 from apps.sales.models import SalesInvoice, SalesInvoiceLine
 from apps.purchasing.models import PurchaseInvoice, PurchaseInvoiceLine
@@ -116,7 +116,7 @@ class CreditNotePostView(APIView):
         note.posted_at = timezone.now()
         note.save(update_fields=["status", "stock_movement", "journal_entry", "posted_at"])
         AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="sales_credit_note_posted", object_type="CreditNote", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(note.subtotal)})
-        return Response({"id": note.id, "credit_note_number": note.credit_note_number, "status": note.status, "subtotal": str(note.subtotal), "tax_total": str(note.tax_total), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
+        return Response({"id": note.id, "credit_note_number": note.credit_note_number, "status": note.status, "subtotal": str(note.subtotal), "tax_total": str(note.tax_total), "inventory_carrying_value": str(cost_value), "purchase_price_variance": str(price_variance), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
 
 
 class PurchaseReturnPostView(APIView):
@@ -173,23 +173,52 @@ class PurchaseReturnPostView(APIView):
             raise ValidationError("Could not post returned stock.")
         movement.refresh_from_db()
         cost_value = sum((row.quantity * row.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) for row in movement.lines.all())
+        invoice_return_value = sum(
+            (line.quantity * line.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            for line in lines
+        )
+        price_variance = invoice_return_value - cost_value
+        inventory_mapping = InventoryAccountMapping.objects.filter(tenant=tenant).select_related(
+            "purchase_price_variance_account"
+        ).first()
+        variance_account = inventory_mapping.purchase_price_variance_account if inventory_mapping else None
+        if price_variance and (
+            variance_account is None
+            or variance_account.tenant_id != tenant.id
+            or variance_account.account_type != "expense"
+            or not variance_account.is_active
+            or not variance_account.allow_posting
+        ):
+            raise ValidationError(
+                "The purchase return differs from inventory carrying value. Configure an active, postable purchase-price variance expense account before posting."
+            )
         year, period = get_open_period(tenant, note.return_date)
         payable = invoice.supplier.payable_account
         clearing = invoice.stock_movement.journal_entry.lines.filter(credit__gt=0).first().account
         journal = JournalEntry.objects.create(tenant=tenant, fiscal_year=year, period=period, entry_number=f"PRN-{note.id}", entry_date=note.return_date, narration=f"Purchase return {note.return_number}"[:500], status=JournalEntry.Status.POSTED, created_by=request.user, posted_at=timezone.now(), entry_kind="normal")
         journal_lines = [
-            JournalLine(entry=journal, account=payable, debit=cost_value + note.tax_total, description=f"Reduce supplier payable {invoice.supplier.name}"[:240]),
+            JournalLine(entry=journal, account=payable, debit=invoice_return_value + note.tax_total, description=f"Reduce supplier payable {invoice.supplier.name}"[:240]),
             JournalLine(entry=journal, account=clearing, credit=cost_value, description=f"Supplier return {note.return_number}"),
         ]
+        if price_variance > Decimal("0.00"):
+            journal_lines.append(JournalLine(
+                entry=journal, account=variance_account, credit=price_variance,
+                description=f"Favourable purchase return price variance {note.return_number}",
+            ))
+        elif price_variance < Decimal("0.00"):
+            journal_lines.append(JournalLine(
+                entry=journal, account=variance_account, debit=-price_variance,
+                description=f"Unfavourable purchase return price variance {note.return_number}",
+            ))
         for code_id, tax_amount in tax_by_code.items():
             mapping_item = mapped[code_id]
             journal_lines.append(JournalLine(entry=journal, account=mapping_item.account, credit=tax_amount, description=f"Reverse input tax {mapping_item.tax_code.code}"))
         JournalLine.objects.bulk_create(journal_lines)
-        note.subtotal = cost_value
+        note.subtotal = invoice_return_value
         note.status = PurchaseReturn.Status.POSTED
         note.stock_movement = movement
         note.journal_entry = journal
         note.posted_at = timezone.now()
         note.save(update_fields=["subtotal", "tax_total", "status", "stock_movement", "journal_entry", "posted_at"])
-        AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="purchase_return_posted", object_type="PurchaseReturn", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(cost_value), "tax_total": str(note.tax_total)})
+        AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="purchase_return_posted", object_type="PurchaseReturn", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "invoice_return_value": str(invoice_return_value), "inventory_carrying_value": str(cost_value), "purchase_price_variance": str(price_variance), "tax_total": str(note.tax_total)})
         return Response({"id": note.id, "return_number": note.return_number, "status": note.status, "subtotal": str(note.subtotal), "tax_total": str(note.tax_total), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
