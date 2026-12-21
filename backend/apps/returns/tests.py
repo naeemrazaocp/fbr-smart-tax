@@ -195,6 +195,8 @@ class PurchaseReturnApiTests(PurchasingApiTests):
             self.assertIn("tax_total", draft.data)
             self.assertIn("tax_total", posted_return.data)
             note = PurchaseReturn.objects.get(pk=draft.data["id"])
+            self.assertEqual(Decimal(draft.data["tax_total"]), note.tax_total)
+            self.assertEqual(Decimal(posted_return.data["tax_total"]), note.tax_total)
             tax_reversed += note.tax_total
             self.assertEqual(note.journal_entry.lines.get(account=tax_account).credit, note.tax_total)
             self.assertEqual(
