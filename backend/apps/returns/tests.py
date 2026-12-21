@@ -252,4 +252,4 @@ class PurchaseReturnApiTests(PurchasingApiTests):
         self.assertEqual(Decimal(posted.data["purchase_price_variance"]), Decimal("-5.00"))
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("10.00"))
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("15.00"))
-        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["5200"]).debit, Decimal("5.00"))
+        self.assertEqual(note.journal_entry.lines.get(account=self.accounts["5300"]).debit, Decimal("5.00"))
