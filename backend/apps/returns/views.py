@@ -116,7 +116,7 @@ class CreditNotePostView(APIView):
         note.posted_at = timezone.now()
         note.save(update_fields=["status", "stock_movement", "journal_entry", "posted_at"])
         AccountingAuditEvent.objects.create(tenant=tenant, actor=request.user, action="sales_credit_note_posted", object_type="CreditNote", object_id=str(note.id), metadata={"invoice_id": invoice.id, "stock_movement_id": movement.id, "journal_entry_id": journal.id, "amount": str(note.subtotal)})
-        return Response({"id": note.id, "credit_note_number": note.credit_note_number, "status": note.status, "subtotal": str(note.subtotal), "tax_total": str(note.tax_total), "inventory_carrying_value": str(cost_value), "purchase_price_variance": str(price_variance), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
+        return Response({"id": note.id, "credit_note_number": note.credit_note_number, "status": note.status, "subtotal": str(note.subtotal), "tax_total": str(note.tax_total), "stock_movement": movement.id, "journal_entry": journal.id}, status=200)
 
 
 class PurchaseReturnPostView(APIView):
