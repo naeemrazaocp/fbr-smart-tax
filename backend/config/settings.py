@@ -105,6 +105,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": "5/min",
         "registration": "3/hour",
+        "tenant_create": "5/hour",
         "password_reset": "5/hour",
         "password_reset_confirm": "10/hour",
         "token_refresh": "30/hour",
