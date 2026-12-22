@@ -1479,3 +1479,26 @@ class AccountingApiTests(TestCase):
         movement_sheet = load_workbook(BytesIO(movement.content), data_only=False).active
         self.assertEqual(movement_sheet["B3"].value, "'=1+1")
         self.assertEqual(movement_sheet["B3"].data_type, "s")
+
+    def test_opening_balance_rejects_malformed_and_out_of_range_amounts(self):
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/opening-balances/"
+        invalid_lines = [
+            [{"account": self.cash.id, "debit": "not-a-number", "credit": "0"}, {"account": self.capital.id, "credit": "10"}],
+            [{"account": self.cash.id, "debit": "NaN", "credit": "0"}, {"account": self.capital.id, "credit": "10"}],
+            [{"account": self.cash.id, "debit": "Infinity", "credit": "0"}, {"account": self.capital.id, "credit": "10"}],
+            [{"account": self.cash.id, "debit": "1.001", "credit": "0"}, {"account": self.capital.id, "credit": "1.001"}],
+            [{"account": self.cash.id, "debit": "10000000000000000.00", "credit": "0"}, {"account": self.capital.id, "credit": "10000000000000000.00"}],
+            [None, {"account": self.capital.id, "credit": "10"}],
+            [{"account": self.cash.id, "debit": "10", "credit": "0", "description": "x" * 241}, {"account": self.capital.id, "credit": "10"}],
+        ]
+
+        for lines in invalid_lines:
+            with self.subTest(lines=lines):
+                response = self.client.post(
+                    url, {"fiscal_year": self.year.id, "lines": lines}, format="json",
+                )
+                self.assertEqual(response.status_code, 400, getattr(response, "data", None))
+                self.assertFalse(
+                    JournalEntry.objects.filter(tenant=self.tenant, entry_kind="opening").exists()
+                )
+
