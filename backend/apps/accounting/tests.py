@@ -1422,6 +1422,7 @@ class AccountingApiTests(TestCase):
         )
         foreign_account = Account.objects.create(
             tenant=self.other_tenant, group=foreign_group, code="1101", name="Foreign Cash",
+            account_type="asset",
         )
         opening = self.client.post(
             f"/api/v1/tenants/{self.tenant.id}/accounting/opening-balances/",
