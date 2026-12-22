@@ -308,3 +308,27 @@ class PurchaseReturnApiTests(PurchasingApiTests):
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2101"]).debit, Decimal("10.00"))
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["2100"]).credit, Decimal("15.00"))
         self.assertEqual(note.journal_entry.lines.get(account=self.accounts["5300"]).debit, Decimal("5.00"))
+
+def test_staff_and_viewer_cannot_create_or_post_credit_notes(self):
+        from django.contrib.auth import get_user_model
+        from apps.tenants.models import Membership
+
+        returns_base = f"/api/v1/tenants/{self.tenant.id}/returns/"
+        for role, username in [
+            (Membership.Role.STAFF, "returns-staff"),
+            (Membership.Role.VIEWER, "returns-viewer"),
+        ]:
+            user = get_user_model().objects.create_user(
+                username=username, email=f"{username}@example.com", password="Strong-pass-123"
+            )
+            Membership.objects.create(tenant=self.tenant, user=user, role=role)
+            self.client.force_authenticate(user)
+
+            read_response = self.client.get(returns_base + "credit-notes/")
+            self.assertEqual(read_response.status_code, 200, read_response.data)
+            create_response = self.client.post(returns_base + "credit-notes/", {}, format="json")
+            self.assertEqual(create_response.status_code, 403, create_response.data)
+            post_response = self.client.post(returns_base + "credit-notes/999999/post/")
+            self.assertEqual(post_response.status_code, 403, post_response.data)
+
+        self.client.force_authenticate(self.user)
