@@ -227,3 +227,33 @@ class TenantInvitationTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         old_invitation.refresh_from_db()
         self.assertIsNotNone(old_invitation.revoked_at)
+
+
+class TenantCreationThrottleTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="tenant-throttle-user",
+            email="tenant-throttle@example.test",
+            password="Strong-test-pass-123",
+        )
+        self.client.force_authenticate(self.user)
+
+    def test_tenant_creation_is_rate_limited(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        responses = []
+        for index in range(6):
+            responses.append(
+                self.client.post(
+                    reverse("tenant-register"),
+                    {"name": f"Throttle Company {index}", "slug": f"throttle-company-{index}"},
+                    format="json",
+                )
+            )
+
+        self.assertEqual(
+            [response.status_code for response in responses[:5]],
+            [status.HTTP_201_CREATED] * 5,
+        )
+        self.assertEqual(responses[5].status_code, status.HTTP_429_TOO_MANY_REQUESTS)
