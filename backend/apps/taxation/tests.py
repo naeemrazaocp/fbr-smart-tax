@@ -125,3 +125,20 @@ class TaxConfigurationApiTests(TestCase):
             with transaction.atomic():
                 TaxAccountMapping.objects.create(tax_code=second, account=self.liability)
 
+    def test_compound_tax_rate_is_rejected_until_tax_stacking_is_supported(self):
+        code = TaxCode.objects.create(
+            tenant=self.tenant, code="GST-COMPOUND", name="Compound Tax",
+            tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES,
+        )
+        TaxRate.objects.create(
+            tax_code=code, rate=Decimal("18.0000"),
+            effective_from=date(2026, 1, 1), is_compound=True,
+        )
+        response = self.client.post(
+            self.base + "calculate/",
+            {"tax_code": code.id, "transaction_date": "2026-12-14", "taxable_amount": "1000.00"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("compound tax rates are not supported", str(response.data).lower())
+
