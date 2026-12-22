@@ -12,8 +12,16 @@ def calculate_tax_amount(tax_code, transaction_date, taxable_amount):
         raise serializers.ValidationError({"tax_code": f"No effective rate exists for {tax_code.code} on {transaction_date}."})
     if rate.is_compound:
         raise serializers.ValidationError({"tax_code": "Compound tax rates are not supported by the current single-rate invoice calculation."})
-    if not hasattr(tax_code, "account_mapping"):
+    try:
+        mapping = tax_code.account_mapping
+    except TaxAccountMapping.DoesNotExist:
         raise serializers.ValidationError({"tax_code": f"Configure a GL account mapping for {tax_code.code} before using it on an invoice."})
+    if (
+        mapping.account.tenant_id != tax_code.tenant_id
+        or not mapping.account.is_active
+        or not mapping.account.allow_posting
+    ):
+        raise serializers.ValidationError({"tax_code": f"The GL account mapping for {tax_code.code} is inactive or invalid."})
     amount = (taxable_amount * rate.rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return rate.rate, amount
 
