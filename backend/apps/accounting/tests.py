@@ -1556,3 +1556,34 @@ class AccountingApiTests(TestCase):
             JournalEntry.objects.filter(tenant=self.tenant, fiscal_year=self.year, entry_kind="closing").exists()
         )
 
+    def test_financial_statement_export_sanitizes_formula_like_expense_labels(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        expense_group = AccountGroup.objects.create(
+            tenant=self.tenant, code="5290", name="Export Safety Expenses", account_type="expense",
+        )
+        expense = Account.objects.create(
+            tenant=self.tenant, group=expense_group, code="=2+2",
+            name="=1+1", account_type="expense",
+        )
+        entry = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="XLSX-EXPENSE-SAFETY", entry_date=date(2026, 12, 18),
+            narration="Expense export safety", created_by=self.user,
+            status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=entry, account=expense, debit=Decimal("25.00"))
+        JournalLine.objects.create(entry=entry, account=self.cash, credit=Decimal("25.00"))
+
+        response = self.client.get(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/reports/document-export/",
+            {"start_date": "2026-12-01", "end_date": "2026-12-31", "export_format": "xlsx"},
+        )
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        sheet = load_workbook(BytesIO(response.content), data_only=False)["Profit and Loss"]
+        self.assertEqual(sheet["A7"].value, "'=1+1")
+        self.assertEqual(sheet["A7"].data_type, "s")
+        self.assertEqual(sheet["B7"].value, "'=2+2")
+        self.assertEqual(sheet["B7"].data_type, "s")
+
