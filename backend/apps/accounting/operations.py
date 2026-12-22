@@ -86,7 +86,10 @@ class OpeningBalanceView(APIView):
                 raise ValidationError({"lines": {index: "Debit and credit must be finite decimal amounts."}})
             if dr.as_tuple().exponent < -2 or cr.as_tuple().exponent < -2:
                 raise ValidationError({"lines": {index: "Amounts may contain no more than two decimal places."}})
-            if len(dr.as_tuple().digits) - dr.as_tuple().exponent > 18 or len(cr.as_tuple().digits) - cr.as_tuple().exponent > 18:
+            if (
+                len(dr.as_tuple().digits) > 18 or len(cr.as_tuple().digits) > 18
+                or (dr and dr.adjusted() > 15) or (cr and cr.adjusted() > 15)
+            ):
                 raise ValidationError({"lines": {index: "Amounts exceed the supported 18-digit precision."}})
             if dr < ZERO or cr < ZERO or (dr > ZERO and cr > ZERO) or (dr == ZERO and cr == ZERO):
                 raise ValidationError({"lines": {index: "Each opening line must contain one positive debit or credit."}})
