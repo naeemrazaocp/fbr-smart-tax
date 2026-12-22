@@ -1,5 +1,6 @@
 from decimal import Decimal, ROUND_HALF_UP
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import serializers
 from .models import TaxAccountMapping, TaxCode, TaxRate
 
@@ -42,8 +43,16 @@ class TaxRateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Choose an active tax code belonging to this tenant.")
         return tax_code
 
+    @transaction.atomic
     def create(self, validated_data):
-        obj = TaxRate(**validated_data)
+        # Serialize effective-date overlap checks for this tax code. Without a
+        # parent-row lock, concurrent requests could both pass full_clean().
+        tax_code = TaxCode.objects.select_for_update().get(
+            pk=validated_data["tax_code"].pk,
+            tenant=self.context["tenant"],
+            is_active=True,
+        )
+        obj = TaxRate(**{**validated_data, "tax_code": tax_code})
         try:
             obj.full_clean()
         except DjangoValidationError as exc:
