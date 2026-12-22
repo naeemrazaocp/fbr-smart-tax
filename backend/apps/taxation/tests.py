@@ -88,3 +88,23 @@ class TaxConfigurationApiTests(TestCase):
         )
         self.assertEqual(duplicate.status_code, 400, duplicate.data)
         self.assertIn("already mapped", str(duplicate.data).lower())
+
+def test_staff_and_viewer_cannot_change_tax_configuration(self):
+        for role, username in [
+            (Membership.Role.STAFF, "tax-staff"),
+            (Membership.Role.VIEWER, "tax-viewer"),
+        ]:
+            user = get_user_model().objects.create_user(
+                username=username, email=f"{username}@example.com", password="Strong-pass-123"
+            )
+            Membership.objects.create(tenant=self.tenant, user=user, role=role)
+            self.client.force_authenticate(user)
+
+            read_response = self.client.get(self.base + "codes/")
+            self.assertEqual(read_response.status_code, 200, read_response.data)
+            create_response = self.client.post(self.base + "codes/", {}, format="json")
+            self.assertEqual(create_response.status_code, 403, create_response.data)
+            mapping_response = self.client.post(self.base + "account-mappings/", {}, format="json")
+            self.assertEqual(mapping_response.status_code, 403, mapping_response.data)
+
+        self.client.force_authenticate(self.user)
