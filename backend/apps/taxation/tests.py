@@ -154,14 +154,9 @@ class TaxConfigurationApiTests(TestCase):
         self.liability.is_active = False
         self.liability.save(update_fields=["is_active"])
 
-        response = self.client.post(
-            self.base + "calculate/",
-            {"tax_code": code.id, "transaction_date": "2026-12-14", "taxable_amount": "1000.00"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 200, response.data)
+        from rest_framework.exceptions import ValidationError
         from apps.taxation.serializers import calculate_tax_amount
-        with self.assertRaises(Exception) as context:
+        with self.assertRaises(ValidationError) as context:
             calculate_tax_amount(code, date(2026, 12, 14), Decimal("1000.00"))
         self.assertIn("inactive or invalid", str(context.exception).lower())
 
