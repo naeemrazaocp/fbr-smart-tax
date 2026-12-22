@@ -240,3 +240,30 @@ class SupplierWithholdingTaxTests(PurchasingApiTests):
         empty = self.client.get(self.treasury_base + "reports/payables-aging/?as_of=2026-12-14")
         self.assertEqual(empty.status_code, 200, empty.data)
         self.assertEqual(empty.data["summary"]["total"], "0.00")
+
+def test_staff_and_viewer_can_read_but_cannot_create_treasury_records(self):
+        from django.contrib.auth import get_user_model
+        from apps.tenants.models import Membership
+
+        user_model = get_user_model()
+        for role, username in [
+            (Membership.Role.STAFF, "treasury-auth-staff"),
+            (Membership.Role.VIEWER, "treasury-auth-viewer"),
+        ]:
+            user = user_model.objects.create_user(
+                username=username, email=f"{username}@example.com", password="Strong-pass-123"
+            )
+            Membership.objects.create(tenant=self.tenant, user=user, role=role)
+            self.client.force_authenticate(user)
+
+            read_response = self.client.get(self.treasury_base + "cash-bank-accounts/")
+            self.assertEqual(read_response.status_code, 200, read_response.data)
+
+            write_response = self.client.post(self.treasury_base + "cash-bank-accounts/", {
+                "code": f"{username}-BANK", "name": "Unauthorized Bank",
+                "account": self.cash_gl.id, "account_type": "bank",
+                "bank_name": "Test Bank", "account_number_last4": "9876",
+            }, format="json")
+            self.assertEqual(write_response.status_code, 403, write_response.data)
+
+        self.client.force_authenticate(self.user)
