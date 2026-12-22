@@ -1477,5 +1477,5 @@ class AccountingApiTests(TestCase):
         )
         self.assertEqual(movement.status_code, 200, getattr(movement, "data", None))
         movement_sheet = load_workbook(BytesIO(movement.content), data_only=False).active
-        self.assertEqual(movement_sheet["B4"].value, "'=1+1")
-        self.assertEqual(movement_sheet["B4"].data_type, "s")
+        self.assertEqual(movement_sheet["B3"].value, "'=1+1")
+        self.assertEqual(movement_sheet["B3"].data_type, "s")
