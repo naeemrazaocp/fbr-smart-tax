@@ -22,7 +22,7 @@ ZERO = Decimal("0.00")
 
 def safe_excel_text(value):
     value = "" if value is None else str(value)
-    return "'" + value if value.startswith(("=", "+", "-", "@", "\\t", "\\r")) else value
+    return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
 
 
 def tenant_for(tenant_id):
