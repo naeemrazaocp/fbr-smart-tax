@@ -1,5 +1,5 @@
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from django.db import transaction
@@ -70,12 +70,30 @@ class OpeningBalanceView(APIView):
             raise ValidationError({"lines": "Provide at least two opening balance lines."})
         lines = []
         debit = credit = ZERO
-        for raw in raw_lines:
-            account = get_object_or_404(Account, pk=raw.get("account"), tenant=tenant, is_active=True, allow_posting=True)
-            dr, cr = Decimal(str(raw.get("debit", "0"))), Decimal(str(raw.get("credit", "0")))
+        for index, raw in enumerate(raw_lines):
+            if not isinstance(raw, dict):
+                raise ValidationError({"lines": {index: "Each opening balance line must be an object."}})
+            account_id = raw.get("account")
+            account = get_object_or_404(
+                Account, pk=account_id, tenant=tenant, is_active=True, allow_posting=True,
+            )
+            try:
+                dr = Decimal(str(raw.get("debit", "0")))
+                cr = Decimal(str(raw.get("credit", "0")))
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValidationError({"lines": {index: "Debit and credit must be valid decimal amounts."}})
+            if not dr.is_finite() or not cr.is_finite():
+                raise ValidationError({"lines": {index: "Debit and credit must be finite decimal amounts."}})
+            if dr.as_tuple().exponent < -2 or cr.as_tuple().exponent < -2:
+                raise ValidationError({"lines": {index: "Amounts may contain no more than two decimal places."}})
+            if len(dr.as_tuple().digits) - dr.as_tuple().exponent > 18 or len(cr.as_tuple().digits) - cr.as_tuple().exponent > 18:
+                raise ValidationError({"lines": {index: "Amounts exceed the supported 18-digit precision."}})
             if dr < ZERO or cr < ZERO or (dr > ZERO and cr > ZERO) or (dr == ZERO and cr == ZERO):
-                raise ValidationError("Each opening line must contain one positive debit or credit.")
-            lines.append(JournalLine(account=account, debit=dr, credit=cr, description=raw.get("description", "Opening balance")))
+                raise ValidationError({"lines": {index: "Each opening line must contain one positive debit or credit."}})
+            description = raw.get("description", "Opening balance")
+            if not isinstance(description, str) or len(description) > 240:
+                raise ValidationError({"lines": {index: "Description must be text of at most 240 characters."}})
+            lines.append(JournalLine(account=account, debit=dr, credit=cr, description=description))
             debit += dr
             credit += cr
         if debit <= ZERO or debit != credit:
