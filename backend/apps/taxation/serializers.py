@@ -10,6 +10,8 @@ def calculate_tax_amount(tax_code, transaction_date, taxable_amount):
     rate = tax_code.rates.filter(effective_from__lte=transaction_date).filter(Q(effective_to__isnull=True) | Q(effective_to__gte=transaction_date)).order_by("-effective_from").first()
     if not rate:
         raise serializers.ValidationError({"tax_code": f"No effective rate exists for {tax_code.code} on {transaction_date}."})
+    if rate.is_compound:
+        raise serializers.ValidationError({"tax_code": "Compound tax rates are not supported by the current single-rate invoice calculation."})
     if not hasattr(tax_code, "account_mapping"):
         raise serializers.ValidationError({"tax_code": f"Configure a GL account mapping for {tax_code.code} before using it on an invoice."})
     amount = (taxable_amount * rate.rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -116,6 +118,8 @@ class TaxCalculationSerializer(serializers.Serializer):
         ).order_by("-effective_from").first()
         if not rate:
             raise serializers.ValidationError({"tax_code": "No tax rate is configured for this transaction date."})
+        if rate.is_compound:
+            raise serializers.ValidationError({"tax_code": "Compound tax rates are not supported by the current single-rate calculation."})
         tax = (amount * rate.rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         return {
             "tax_code": code.code,
