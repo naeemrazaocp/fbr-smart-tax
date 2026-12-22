@@ -147,3 +147,40 @@ class SalesApiTests(TestCase):
         self.assertEqual(invoice.journal_entry.lines.get(account=self.accounts["1200"]).debit, Decimal("590.00"))
         self.assertEqual(invoice.journal_entry.lines.get(account=self.accounts["4000"]).credit, Decimal("500.00"))
         self.assertEqual(invoice.journal_entry.lines.get(account=tax_account).credit, Decimal("90.00"))
+
+
+class SalesEndpointAuthorizationTests(TestCase):
+    def setUp(self):
+        self.tenant = Tenant.objects.create(name="Sales Access Co", slug="sales-access-co")
+        self.owner = User.objects.create_user(username="sales-access-owner", email="sales-access-owner@example.test")
+        self.staff = User.objects.create_user(username="sales-access-staff", email="sales-access-staff@example.test")
+        self.viewer = User.objects.create_user(username="sales-access-viewer", email="sales-access-viewer@example.test")
+        self.outsider = User.objects.create_user(username="sales-access-outsider", email="sales-access-outsider@example.test")
+        Membership.objects.create(tenant=self.tenant, user=self.owner, role=Membership.Role.OWNER)
+        Membership.objects.create(tenant=self.tenant, user=self.staff, role=Membership.Role.STAFF)
+        Membership.objects.create(tenant=self.tenant, user=self.viewer, role=Membership.Role.VIEWER)
+        self.url = f"/api/v1/tenants/{self.tenant.id}/sales/invoices/"
+
+    def test_staff_can_read_sales_but_cannot_create_invoice(self):
+        client = APIClient()
+        client.force_authenticate(self.staff)
+        read_response = client.get(self.url)
+        self.assertEqual(read_response.status_code, 200, read_response.data)
+        write_response = client.post(self.url, {}, format="json")
+        self.assertEqual(write_response.status_code, 403, write_response.data)
+
+    def test_viewer_can_read_sales_but_cannot_create_invoice(self):
+        client = APIClient()
+        client.force_authenticate(self.viewer)
+        read_response = client.get(self.url)
+        self.assertEqual(read_response.status_code, 200, read_response.data)
+        write_response = client.post(self.url, {}, format="json")
+        self.assertEqual(write_response.status_code, 403, write_response.data)
+
+    def test_user_without_membership_cannot_read_or_create_sales_invoice(self):
+        client = APIClient()
+        client.force_authenticate(self.outsider)
+        read_response = client.get(self.url)
+        self.assertEqual(read_response.status_code, 403, read_response.data)
+        write_response = client.post(self.url, {}, format="json")
+        self.assertEqual(write_response.status_code, 403, write_response.data)
