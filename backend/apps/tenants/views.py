@@ -39,6 +39,8 @@ class MyTenantsView(generics.ListAPIView):
 
 class TenantCreateView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "tenant_create"
 
     @transaction.atomic
     def post(self, request):
