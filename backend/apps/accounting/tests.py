@@ -1352,3 +1352,41 @@ class AccountingApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 400, response.data)
         self.assertFalse(AccountingPeriod.objects.filter(fiscal_year=self.year, name="Late Period").exists())
+
+    def test_staff_and_viewer_can_read_accounting_reports_but_cannot_write_or_read_restricted_audit_trail(self):
+        staff = User.objects.create_user(username="accounting-staff", email="staff@example.com", password="Strong-pass-123")
+        viewer = User.objects.create_user(username="accounting-viewer", email="viewer@example.com", password="Strong-pass-123")
+        Membership.objects.create(tenant=self.tenant, user=staff, role=Membership.Role.STAFF)
+        Membership.objects.create(tenant=self.tenant, user=viewer, role=Membership.Role.VIEWER)
+
+        base = f"/api/v1/tenants/{self.tenant.id}/accounting/"
+        report_url = base + "trial-balance/"
+        export_url = base + "trial-balance/export/"
+        audit_url = base + "audit-trail/"
+        audit_export_url = base + "audit-trail/export/"
+        account_write_url = base + "accounts/"
+        journal_write_url = base + "journals/"
+
+        for user in (staff, viewer):
+            with self.subTest(role=user.username):
+                self.client.force_authenticate(user)
+                report = self.client.get(report_url)
+                self.assertEqual(report.status_code, 200, getattr(report, "data", None))
+
+                export = self.client.get(export_url, {"export_format": "xlsx"})
+                self.assertEqual(export.status_code, 200, getattr(export, "data", None))
+                self.assertIn("spreadsheetml", export["Content-Type"])
+
+                account_write = self.client.post(account_write_url, {}, format="json")
+                self.assertEqual(account_write.status_code, 403)
+
+                journal_write = self.client.post(journal_write_url, {}, format="json")
+                self.assertEqual(journal_write.status_code, 403)
+
+                audit = self.client.get(audit_url)
+                self.assertEqual(audit.status_code, 403)
+
+                audit_export = self.client.get(audit_export_url, {"export_format": "xlsx"})
+                self.assertEqual(audit_export.status_code, 403)
+
+        self.client.force_authenticate(self.user)
