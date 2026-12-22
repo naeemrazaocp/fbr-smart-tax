@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.db import IntegrityError, transaction
 from rest_framework.test import APIClient
 from apps.accounting.models import Account, AccountGroup, FiscalYear, AccountingPeriod, JournalEntry, JournalLine
 from apps.tenants.models import Membership, Tenant
@@ -108,3 +109,19 @@ class TaxConfigurationApiTests(TestCase):
             self.assertEqual(mapping_response.status_code, 403, mapping_response.data)
 
         self.client.force_authenticate(self.user)
+
+    def test_database_rejects_duplicate_tax_gl_account_mapping(self):
+        first = TaxCode.objects.create(
+            tenant=self.tenant, code="GST-DB-1", name="Output GST DB One",
+            tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES,
+        )
+        second = TaxCode.objects.create(
+            tenant=self.tenant, code="GST-DB-2", name="Output GST DB Two",
+            tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES,
+        )
+        TaxAccountMapping.objects.create(tax_code=first, account=self.liability)
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                TaxAccountMapping.objects.create(tax_code=second, account=self.liability)
+
