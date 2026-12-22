@@ -1502,3 +1502,57 @@ class AccountingApiTests(TestCase):
                     JournalEntry.objects.filter(tenant=self.tenant, entry_kind="opening").exists()
                 )
 
+    def test_fiscal_year_close_transfers_net_loss_as_debit_to_retained_earnings(self):
+        income_group = AccountGroup.objects.create(tenant=self.tenant, code="4190", name="Loss Test Income", account_type="income")
+        income = Account.objects.create(tenant=self.tenant, group=income_group, code="4191", name="Loss Test Sales", account_type="income")
+        expense_group = AccountGroup.objects.create(tenant=self.tenant, code="5190", name="Loss Test Expense", account_type="expense")
+        expense = Account.objects.create(tenant=self.tenant, group=expense_group, code="5191", name="Loss Test Expense", account_type="expense")
+
+        sale = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="CLOSE-LOSS-SALE", entry_date=date(2026, 12, 5),
+            narration="Sale", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=sale, account=self.cash, debit=Decimal("50.00"))
+        JournalLine.objects.create(entry=sale, account=income, credit=Decimal("50.00"))
+        cost = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="CLOSE-LOSS-EXP", entry_date=date(2026, 12, 6),
+            narration="Expense", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=cost, account=expense, debit=Decimal("100.00"))
+        JournalLine.objects.create(entry=cost, account=self.cash, credit=Decimal("100.00"))
+
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/fiscal-years/{self.year.id}/close/",
+            {"retained_earnings_account": self.capital.id}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        closing = JournalEntry.objects.get(pk=response.data["closing_journal_id"])
+        retained_line = closing.lines.get(account=self.capital)
+        self.assertEqual(retained_line.debit, Decimal("50.00"))
+        self.assertEqual(retained_line.credit, Decimal("0.00"))
+        self.assertEqual(
+            sum((line.debit for line in closing.lines.all()), Decimal("0.00")),
+            sum((line.credit for line in closing.lines.all()), Decimal("0.00")),
+        )
+
+    def test_fiscal_year_close_rejects_retained_earnings_account_from_another_tenant(self):
+        foreign_group = AccountGroup.objects.create(
+            tenant=self.other_tenant, code="3900", name="Foreign Equity", account_type="equity",
+        )
+        foreign_retained = Account.objects.create(
+            tenant=self.other_tenant, group=foreign_group, code="3901",
+            name="Foreign Retained Earnings", account_type="equity",
+        )
+        response = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/fiscal-years/{self.year.id}/close/",
+            {"retained_earnings_account": foreign_retained.id}, format="json",
+        )
+        self.assertEqual(response.status_code, 404, response.data)
+        self.year.refresh_from_db()
+        self.assertEqual(self.year.status, FiscalYear.Status.OPEN)
+        self.assertFalse(
+            JournalEntry.objects.filter(tenant=self.tenant, fiscal_year=self.year, entry_kind="closing").exists()
+        )
+
