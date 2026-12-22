@@ -36,7 +36,7 @@ class TenantAccessTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_member_cannot_read_inactive_tenant(self):
-        self.tenant_a.status = Tenant.Status.INACTIVE
+        self.tenant_a.status = Tenant.Status.SUSPENDED
         self.tenant_a.save(update_fields=["status"])
         self.client.force_authenticate(self.user_a)
         response = self.client.get(reverse("tenant-detail", kwargs={"tenant_id": self.tenant_a.id}))
