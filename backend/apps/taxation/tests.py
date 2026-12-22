@@ -89,7 +89,7 @@ class TaxConfigurationApiTests(TestCase):
         self.assertEqual(duplicate.status_code, 400, duplicate.data)
         self.assertIn("already mapped", str(duplicate.data).lower())
 
-def test_staff_and_viewer_cannot_change_tax_configuration(self):
+    def test_staff_and_viewer_cannot_change_tax_configuration(self):
         for role, username in [
             (Membership.Role.STAFF, "tax-staff"),
             (Membership.Role.VIEWER, "tax-viewer"),
