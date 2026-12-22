@@ -959,7 +959,7 @@ class FinancialStatementsDocumentExportView(APIView):
             income.append([])
             income.append(["Expense Account", "Code", "Amount"])
             for row in pnl["expenses"]:
-                income.append([row["name"], row["code"], float(Decimal(row["amount"]))])
+                income.append([safe_excel_text(row["name"]), safe_excel_text(row["code"]), float(Decimal(row["amount"]))])
             income.append(["Total Expenses", "", float(Decimal(pnl["total_expenses"]))])
             income.append(["Net Profit", "", float(Decimal(pnl["net_profit"]))])
 
