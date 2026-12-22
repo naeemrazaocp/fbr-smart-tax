@@ -142,3 +142,26 @@ class TaxConfigurationApiTests(TestCase):
         self.assertEqual(response.status_code, 400, response.data)
         self.assertIn("compound tax rates are not supported", str(response.data).lower())
 
+    def test_tax_calculation_rejects_inactive_gl_mapping(self):
+        code = TaxCode.objects.create(
+            tenant=self.tenant, code="GST-INACTIVE-GL", name="Inactive GL Tax",
+            tax_type=TaxCode.TaxType.OUTPUT, applies_to=TaxCode.AppliesTo.SALES,
+        )
+        TaxRate.objects.create(
+            tax_code=code, rate=Decimal("18.0000"), effective_from=date(2026, 1, 1),
+        )
+        TaxAccountMapping.objects.create(tax_code=code, account=self.liability)
+        self.liability.is_active = False
+        self.liability.save(update_fields=["is_active"])
+
+        response = self.client.post(
+            self.base + "calculate/",
+            {"tax_code": code.id, "transaction_date": "2026-12-14", "taxable_amount": "1000.00"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        from apps.taxation.serializers import calculate_tax_amount
+        with self.assertRaises(Exception) as context:
+            calculate_tax_amount(code, date(2026, 12, 14), Decimal("1000.00"))
+        self.assertIn("inactive or invalid", str(context.exception).lower())
+
