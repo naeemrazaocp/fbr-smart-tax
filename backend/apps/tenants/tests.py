@@ -27,6 +27,30 @@ class TenantAccessTests(APITestCase):
         response = self.client.get(reverse("tenant-detail", kwargs={"tenant_id": self.tenant_b.id}))
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_deactivated_member_cannot_read_tenant(self):
+        membership = Membership.objects.get(tenant=self.tenant_a, user=self.user_a)
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+        self.client.force_authenticate(self.user_a)
+        response = self.client.get(reverse("tenant-detail", kwargs={"tenant_id": self.tenant_a.id}))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_member_cannot_read_inactive_tenant(self):
+        self.tenant_a.status = Tenant.Status.INACTIVE
+        self.tenant_a.save(update_fields=["status"])
+        self.client.force_authenticate(self.user_a)
+        response = self.client.get(reverse("tenant-detail", kwargs={"tenant_id": self.tenant_a.id}))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_membership_list_excludes_deactivated_memberships(self):
+        membership = Membership.objects.get(tenant=self.tenant_a, user=self.user_a)
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+        self.client.force_authenticate(self.user_a)
+        response = self.client.get(reverse("my-tenants"))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, [])
+
     def test_tenant_creation_assigns_owner_membership(self):
         self.client.force_authenticate(self.user_a)
         response = self.client.post(reverse("tenant-register"), {"name": "New Company", "slug": "new-company"}, format="json")
