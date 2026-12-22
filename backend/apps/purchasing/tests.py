@@ -136,3 +136,49 @@ class PurchasingApiTests(TestCase):
         self.assertEqual(invoice.stock_movement.journal_entry.lines.get(account=self.accounts["1100"]).debit, Decimal("1000.00"))
         self.assertEqual(invoice.journal_entry.lines.get(account=self.accounts["2101"]).credit, Decimal("1180.00"))
         self.assertEqual(invoice.journal_entry.lines.get(account=tax_account).debit, Decimal("180.00"))
+
+def test_staff_and_viewer_can_read_but_cannot_manage_or_post_purchases(self):
+        from apps.tenants.models import Membership
+
+        invoice_response = self.client.post(self.base + "invoices/", {
+            "supplier": self.supplier_id,
+            "warehouse": self.warehouse.id,
+            "supplier_invoice_number": "AUTH-INV-001",
+            "invoice_date": "2026-12-14",
+            "lines": [{"product": self.product.id, "quantity": "1.000", "unit_cost": "10.0000"}],
+        }, format="json")
+        self.assertEqual(invoice_response.status_code, 201, invoice_response.data)
+        invoice_id = invoice_response.data["id"]
+
+        for role, username in [
+            (Membership.Role.STAFF, "purchase-auth-staff"),
+            (Membership.Role.VIEWER, "purchase-auth-viewer"),
+        ]:
+            user = User.objects.create_user(
+                username=username, email=f"{username}@example.com", password="Strong-pass-123"
+            )
+            Membership.objects.create(tenant=self.tenant, user=user, role=role)
+            self.client.force_authenticate(user)
+
+            suppliers = self.client.get(self.base + "suppliers/")
+            self.assertEqual(suppliers.status_code, 200, suppliers.data)
+            invoices = self.client.get(self.base + "invoices/")
+            self.assertEqual(invoices.status_code, 200, invoices.data)
+
+            create_supplier = self.client.post(self.base + "suppliers/", {
+                "code": f"{username}-SUP", "name": "Unauthorized Supplier",
+                "payable_account": self.accounts["2101"].id,
+            }, format="json")
+            self.assertEqual(create_supplier.status_code, 403, create_supplier.data)
+
+            create_invoice = self.client.post(self.base + "invoices/", {
+                "supplier": self.supplier_id, "warehouse": self.warehouse.id,
+                "supplier_invoice_number": f"{username}-INV", "invoice_date": "2026-12-14",
+                "lines": [{"product": self.product.id, "quantity": "1.000", "unit_cost": "10.0000"}],
+            }, format="json")
+            self.assertEqual(create_invoice.status_code, 403, create_invoice.data)
+
+            post_invoice = self.client.post(self.base + f"invoices/{invoice_id}/post/")
+            self.assertEqual(post_invoice.status_code, 403, post_invoice.data)
+
+        self.client.force_authenticate(self.user)
