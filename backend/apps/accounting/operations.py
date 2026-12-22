@@ -158,10 +158,10 @@ class FiscalYearCloseView(APIView):
             raise ValidationError("There are no income or expense balances to close.")
         net = total_debit - total_credit
         if net > ZERO:
-            closing_lines.append(JournalLine(account=retained, credit=net, description="Transfer net loss/profit to retained earnings" if net < ZERO else "Transfer net result to retained earnings"))
+            closing_lines.append(JournalLine(account=retained, credit=net, description="Transfer net profit to retained earnings"))
             total_credit += net
         elif net < ZERO:
-            closing_lines.append(JournalLine(account=retained, debit=-net, description="Transfer net result to retained earnings"))
+            closing_lines.append(JournalLine(account=retained, debit=-net, description="Transfer net loss to retained earnings"))
             total_debit += -net
         if total_debit != total_credit:
             raise ValidationError("Calculated closing journal is not balanced; closing was cancelled.")
