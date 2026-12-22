@@ -281,3 +281,133 @@ class TenantCreationThrottleTests(APITestCase):
             [status.HTTP_201_CREATED] * 5,
         )
         self.assertEqual(responses[5].status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+
+
+class CrossAppRolePermissionMatrixTests(APITestCase):
+    """Keep role policy consistent across tenant-scoped business modules."""
+
+    def setUp(self):
+        self.tenant = Tenant.objects.create(name="Permission Matrix Co", slug="permission-matrix-co")
+        self.users = {}
+        for role in Membership.Role.values:
+            user = User.objects.create_user(
+                username=f"matrix-{role}",
+                email=f"matrix-{role}@example.test",
+                password="Strong-test-pass-123",
+            )
+            Membership.objects.create(tenant=self.tenant, user=user, role=role)
+            self.users[role] = user
+
+    def permission_request(self, role, method):
+        from types import SimpleNamespace
+        return (
+            SimpleNamespace(user=self.users[role], method=method),
+            SimpleNamespace(kwargs={"tenant_id": self.tenant.id}),
+        )
+
+    def test_staff_can_read_but_cannot_manage_finance_and_master_data(self):
+        from apps.accounting.permissions import CanManageAccountingOrReadOnly
+        from apps.inventory.permissions import InventoryAccessPermission, InventorySetupPermission
+        from apps.sales.permissions import SalesManagePermission
+        from apps.purchasing.permissions import PurchasingManagePermission
+        from apps.treasury.permissions import TreasuryManagePermission
+
+        request, view = self.permission_request(Membership.Role.STAFF, "GET")
+        for permission_class in (
+            CanManageAccountingOrReadOnly,
+            InventoryAccessPermission,
+            InventorySetupPermission,
+            SalesManagePermission,
+            PurchasingManagePermission,
+            TreasuryManagePermission,
+        ):
+            with self.subTest(permission=permission_class.__name__, method="GET"):
+                self.assertTrue(permission_class().has_permission(request, view))
+
+        request, view = self.permission_request(Membership.Role.STAFF, "POST")
+        for permission_class in (
+            CanManageAccountingOrReadOnly,
+            InventorySetupPermission,
+            SalesManagePermission,
+            PurchasingManagePermission,
+            TreasuryManagePermission,
+        ):
+            with self.subTest(permission=permission_class.__name__, method="POST"):
+                self.assertFalse(permission_class().has_permission(request, view))
+
+        # Staff may prepare a draft stock movement; posting uses InventorySetupPermission.
+        self.assertTrue(InventoryAccessPermission().has_permission(request, view))
+
+    def test_viewer_is_read_only_across_tenant_modules(self):
+        from apps.accounting.permissions import CanManageAccountingOrReadOnly
+        from apps.inventory.permissions import InventoryAccessPermission, InventorySetupPermission
+        from apps.sales.permissions import SalesManagePermission
+        from apps.purchasing.permissions import PurchasingManagePermission
+        from apps.treasury.permissions import TreasuryManagePermission
+
+        request, view = self.permission_request(Membership.Role.VIEWER, "GET")
+        for permission_class in (
+            CanManageAccountingOrReadOnly,
+            InventoryAccessPermission,
+            InventorySetupPermission,
+            SalesManagePermission,
+            PurchasingManagePermission,
+            TreasuryManagePermission,
+        ):
+            with self.subTest(permission=permission_class.__name__, method="GET"):
+                self.assertTrue(permission_class().has_permission(request, view))
+
+        request, view = self.permission_request(Membership.Role.VIEWER, "POST")
+        for permission_class in (
+            CanManageAccountingOrReadOnly,
+            InventoryAccessPermission,
+            InventorySetupPermission,
+            SalesManagePermission,
+            PurchasingManagePermission,
+            TreasuryManagePermission,
+        ):
+            with self.subTest(permission=permission_class.__name__, method="POST"):
+                self.assertFalse(permission_class().has_permission(request, view))
+
+    def test_accountant_can_manage_finance_and_inventory_setup(self):
+        from apps.accounting.permissions import CanManageAccountingOrReadOnly
+        from apps.inventory.permissions import InventorySetupPermission
+        from apps.sales.permissions import SalesManagePermission
+        from apps.purchasing.permissions import PurchasingManagePermission
+        from apps.treasury.permissions import TreasuryManagePermission
+
+        request, view = self.permission_request(Membership.Role.ACCOUNTANT, "POST")
+        for permission_class in (
+            CanManageAccountingOrReadOnly,
+            InventorySetupPermission,
+            SalesManagePermission,
+            PurchasingManagePermission,
+            TreasuryManagePermission,
+        ):
+            with self.subTest(permission=permission_class.__name__, method="POST"):
+                self.assertTrue(permission_class().has_permission(request, view))
+
+    def test_inactive_membership_is_denied_by_each_module_permission(self):
+        from apps.accounting.permissions import CanManageAccountingOrReadOnly
+        from apps.inventory.permissions import InventoryAccessPermission, InventorySetupPermission
+        from apps.sales.permissions import SalesManagePermission
+        from apps.purchasing.permissions import PurchasingManagePermission
+        from apps.treasury.permissions import TreasuryManagePermission
+
+        membership = Membership.objects.get(
+            tenant=self.tenant, user=self.users[Membership.Role.ACCOUNTANT]
+        )
+        membership.is_active = False
+        membership.save(update_fields=["is_active"])
+        request, view = self.permission_request(Membership.Role.ACCOUNTANT, "GET")
+        for permission_class in (
+            CanManageAccountingOrReadOnly,
+            InventoryAccessPermission,
+            InventorySetupPermission,
+            SalesManagePermission,
+            PurchasingManagePermission,
+            TreasuryManagePermission,
+        ):
+            with self.subTest(permission=permission_class.__name__):
+                self.assertFalse(permission_class().has_permission(request, view))
