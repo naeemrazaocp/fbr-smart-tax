@@ -186,6 +186,10 @@ class ReverseJournalView(APIView):
         )
         if original.status != JournalEntry.Status.POSTED:
             raise ValidationError("Only posted journals can be reversed.")
+        if original.entry_kind == "reversal" or original.reverses_id:
+            raise ValidationError("Reversal journals cannot themselves be reversed; create a correcting journal instead.")
+        if reversal_date < original.entry_date:
+            raise ValidationError({"entry_date": "A journal cannot be reversed before its original posting date."})
         if hasattr(original, "reversal_entry"):
             raise ValidationError("This journal already has a reversal.")
         reversal = JournalEntry.objects.create(
