@@ -1454,3 +1454,28 @@ class AccountingApiTests(TestCase):
         )
         self.assertEqual(reverse_foreign.status_code, 404, reverse_foreign.data)
         self.assertFalse(JournalEntry.objects.filter(tenant=self.tenant, reverses=foreign_entry).exists())
+
+
+    def test_trial_balance_excel_exports_store_formula_like_account_names_as_text(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        self.cash.name = "=1+1"
+        self.cash.save(update_fields=["name"])
+
+        trial_balance_url = f"/api/v1/tenants/{self.tenant.id}/accounting/trial-balance/export/"
+        trial_balance = self.client.get(trial_balance_url, {"export_format": "xlsx"})
+        self.assertEqual(trial_balance.status_code, 200, getattr(trial_balance, "data", None))
+        tb_sheet = load_workbook(BytesIO(trial_balance.content), data_only=False).active
+        self.assertEqual(tb_sheet["B2"].value, "'=1+1")
+        self.assertEqual(tb_sheet["B2"].data_type, "s")
+
+        movement_url = f"/api/v1/tenants/{self.tenant.id}/accounting/reports/trial-balance-movement/export/"
+        movement = self.client.get(
+            movement_url,
+            {"start_date": "2026-12-01", "end_date": "2026-12-31", "export_format": "xlsx"},
+        )
+        self.assertEqual(movement.status_code, 200, getattr(movement, "data", None))
+        movement_sheet = load_workbook(BytesIO(movement.content), data_only=False).active
+        self.assertEqual(movement_sheet["B4"].value, "'=1+1")
+        self.assertEqual(movement_sheet["B4"].data_type, "s")
