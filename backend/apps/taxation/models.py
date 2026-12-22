@@ -74,6 +74,9 @@ class TaxAccountMapping(models.Model):
     account = models.ForeignKey("accounting.Account", on_delete=models.PROTECT, related_name="tax_mappings")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["account"], name="uq_tax_mapping_account")]
+
     def clean(self):
         if not self.tax_code_id or not self.account_id:
             return
