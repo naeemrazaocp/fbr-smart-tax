@@ -293,3 +293,26 @@ class InventoryApiTests(TestCase):
         )
         response = self.client.get(self.base + "stock-on-hand/", {"warehouse_id": other_warehouse.id})
         self.assertEqual(response.status_code, 400)
+
+def test_viewer_can_read_inventory_but_cannot_post_stock_movements(self):
+        viewer = User.objects.create_user(
+            username="inventory-viewer", email="inventory-viewer@example.com",
+            password="Strong-pass-123",
+        )
+        Membership.objects.create(tenant=self.tenant, user=viewer, role=Membership.Role.VIEWER)
+        draft = self.create_movement(
+            "GRN-VIEWER-AUTH", StockMovement.MovementType.RECEIPT, "1.000"
+        )
+        self.assertEqual(draft.status_code, 201, draft.data)
+
+        self.client.force_authenticate(viewer)
+        read_response = self.client.get(self.base + "products/")
+        self.assertEqual(read_response.status_code, 200, read_response.data)
+        post_response = self.client.post(
+            self.base + f"movements/{draft.data['id']}/post/"
+        )
+        self.assertEqual(post_response.status_code, 403, post_response.data)
+        self.assertEqual(
+            StockMovement.objects.get(pk=draft.data["id"]).status,
+            StockMovement.Status.DRAFT,
+        )
