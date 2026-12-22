@@ -20,6 +20,11 @@ from .permissions import CanManageAccounting, IsActiveAccountingMember
 ZERO = Decimal("0.00")
 
 
+def safe_excel_text(value):
+    value = "" if value is None else str(value)
+    return "'" + value if value.startswith(("=", "+", "-", "@", "\\t", "\\r")) else value
+
+
 def tenant_for(tenant_id):
     return get_object_or_404(Tenant, pk=tenant_id, status=Tenant.Status.ACTIVE)
 
@@ -757,7 +762,7 @@ class TrialBalanceExportView(APIView):
             sheet.title = "Trial Balance"
             sheet.append(["Account Code", "Account Name", "Type", "Debit", "Credit"])
             for row in rows:
-                sheet.append([row[0], row[1], row[2], float(row[3]), float(row[4])])
+                sheet.append([safe_excel_text(row[0]), safe_excel_text(row[1]), row[2], float(row[3]), float(row[4])])
             output = BytesIO()
             workbook.save(output)
             response = HttpResponse(output.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -840,7 +845,7 @@ class TrialBalanceMovementExportView(APIView):
             sheet.append(["Trial Balance Movement", f"{start_raw} to {end_raw}"])
             sheet.append(headers)
             for row in rows:
-                sheet.append([*row[:3], *[float(value) for value in row[3:]]])
+                sheet.append([safe_excel_text(row[0]), safe_excel_text(row[1]), row[2], *[float(value) for value in row[3:]]])
             sheet.append(["", "TOTAL", "", *[float(value) for value in totals]])
             sheet.freeze_panes = "A3"
             for cell in sheet[2]:
@@ -869,7 +874,7 @@ class TrialBalanceMovementExportView(APIView):
             data.extend([[str(row[0]), str(row[1]), str(row[2]), *[f"{value:.2f}" for value in row[3:]]] for row in rows])
             data.append(["", "TOTAL", "", *[f"{value:.2f}" for value in totals]])
             doc = SimpleDocTemplate(output, pagesize=landscape(A3), leftMargin=18, rightMargin=18)
-            table = Table(data, repeatRows=1, colWidths=[75, 70, 70, 80, 80, 80, 90, 90, 90, 90, 100])
+            table = Table(data, repeatRows=1, colWidths=[75, 110, 65, 90, 90, 90, 90, 90, 90])
             table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183153")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -928,7 +933,7 @@ class FinancialStatementsDocumentExportView(APIView):
             income.append([])
             income.append(["Income Account", "Code", "Amount"])
             for row in pnl["income"]:
-                income.append([row["name"], row["code"], float(Decimal(row["amount"]))])
+                income.append([safe_excel_text(row["name"]), safe_excel_text(row["code"]), float(Decimal(row["amount"]))])
             income.append(["Total Income", "", float(Decimal(pnl["total_income"]))])
             income.append([])
             income.append(["Expense Account", "Code", "Amount"])
@@ -947,7 +952,7 @@ class FinancialStatementsDocumentExportView(APIView):
                 sheet.append([])
                 sheet.append([title, "Code", "Balance"])
                 for row in balance[key]:
-                    sheet.append([row["name"], row["code"], float(Decimal(row["balance"]))])
+                    sheet.append([safe_excel_text(row["name"]), safe_excel_text(row["code"]), float(Decimal(row["balance"]))])
                 sheet.append([f"Total {title}", "", float(Decimal(balance[total_key]))])
             sheet.append(["Current and Accumulated Earnings", "", float(Decimal(balance["current_and_accumulated_earnings"]))])
             sheet.append(["Total Liabilities and Equity", "", float(Decimal(balance["total_liabilities_and_equity"]))])
@@ -1086,7 +1091,7 @@ class ComparativeTrialBalanceExportView(APIView):
             sheet.append(["Comparative Trial Balance", f'{report["previous_as_of_date"]} vs {report["current_as_of_date"]}'])
             sheet.append(headers)
             for row in rows:
-                sheet.append([*row[:3], *[float(v) if isinstance(v, Decimal) else v for v in row[3:]]])
+                sheet.append([safe_excel_text(row[0]), safe_excel_text(row[1]), safe_excel_text(row[2]), *[float(v) if isinstance(v, Decimal) else v for v in row[3:]]])
             sheet.append([*totals[:3], *[float(v) if isinstance(v, Decimal) else v for v in totals[3:]]])
             sheet.freeze_panes = "A3"
             for cell in sheet[2]:
@@ -1227,7 +1232,7 @@ class ComparativeFinancialReportsExportView(APIView):
                 sheet.append([f"Comparative {name}", subtitle])
                 sheet.append(columns)
                 for row in rows:
-                    sheet.append([row[0], *[float(v) if isinstance(v, Decimal) else v for v in row[1:]]])
+                    sheet.append([safe_excel_text(row[0]), *[float(v) if isinstance(v, Decimal) else v for v in row[1:]]])
                 sheet.freeze_panes = "A3"
                 for cell in sheet[2]:
                     cell.font = Font(bold=True, color="FFFFFF")
