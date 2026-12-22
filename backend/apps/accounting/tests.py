@@ -1390,3 +1390,66 @@ class AccountingApiTests(TestCase):
                 self.assertEqual(audit_export.status_code, 403)
 
         self.client.force_authenticate(self.user)
+
+
+    def test_journal_reversal_rejects_earlier_dates_and_reversal_chains(self):
+        original = JournalEntry.objects.create(
+            tenant=self.tenant, fiscal_year=self.year, period=self.period,
+            entry_number="JV-REVERSAL-GUARD", entry_date=date(2026, 12, 20),
+            narration="Original journal", created_by=self.user, status=JournalEntry.Status.POSTED,
+        )
+        JournalLine.objects.create(entry=original, account=self.cash, debit=Decimal("25.00"))
+        JournalLine.objects.create(entry=original, account=self.capital, credit=Decimal("25.00"))
+        url = f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{original.id}/reverse/"
+
+        earlier = self.client.post(url, {"entry_date": "2026-12-19"}, format="json")
+        self.assertEqual(earlier.status_code, 400, earlier.data)
+        self.assertFalse(JournalEntry.objects.filter(reverses=original).exists())
+
+        reversed_response = self.client.post(url, {"entry_date": "2026-12-21"}, format="json")
+        self.assertEqual(reversed_response.status_code, 200, reversed_response.data)
+        reversal_id = reversed_response.data["reversal_journal_id"]
+        chained = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{reversal_id}/reverse/",
+            {"entry_date": "2026-12-22"}, format="json",
+        )
+        self.assertEqual(chained.status_code, 400, chained.data)
+        self.assertFalse(JournalEntry.objects.filter(reverses_id=reversal_id).exists())
+
+    def test_opening_balance_and_reversal_operations_reject_foreign_tenant_records(self):
+        foreign_group = AccountGroup.objects.create(
+            tenant=self.other_tenant, code="1100", name="Foreign Assets", account_type="asset",
+        )
+        foreign_account = Account.objects.create(
+            tenant=self.other_tenant, group=foreign_group, code="1101", name="Foreign Cash",
+        )
+        opening = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/opening-balances/",
+            {"fiscal_year": self.year.id, "lines": [
+                {"account": foreign_account.id, "debit": "10.00", "credit": "0.00"},
+                {"account": self.capital.id, "debit": "0.00", "credit": "10.00"},
+            ]}, format="json",
+        )
+        self.assertEqual(opening.status_code, 404, opening.data)
+        self.assertFalse(JournalEntry.objects.filter(tenant=self.tenant, entry_kind="opening").exists())
+
+        foreign_year = FiscalYear.objects.create(
+            tenant=self.other_tenant, name="Foreign FY 2026",
+            start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
+        )
+        foreign_period = AccountingPeriod.objects.create(
+            fiscal_year=foreign_year, name="Foreign December",
+            start_date=date(2026, 12, 1), end_date=date(2026, 12, 31),
+        )
+        foreign_entry = JournalEntry.objects.create(
+            tenant=self.other_tenant, fiscal_year=foreign_year, period=foreign_period,
+            entry_number="FOREIGN-JV", entry_date=date(2026, 12, 10),
+            narration="Foreign tenant journal", created_by=self.other,
+            status=JournalEntry.Status.POSTED,
+        )
+        reverse_foreign = self.client.post(
+            f"/api/v1/tenants/{self.tenant.id}/accounting/journals/{foreign_entry.id}/reverse/",
+            {"entry_date": "2026-12-20"}, format="json",
+        )
+        self.assertEqual(reverse_foreign.status_code, 404, reverse_foreign.data)
+        self.assertFalse(JournalEntry.objects.filter(tenant=self.tenant, reverses=foreign_entry).exists())
