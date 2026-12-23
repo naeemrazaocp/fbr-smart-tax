@@ -1,0 +1,37 @@
+name: Production Docker Build
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "backend/.dockerignore"
+      - "frontend/.dockerignore"
+      - "docker-compose.production.yml"
+      - ".env.production.example"
+      - ".github/workflows/production-docker-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "backend/.dockerignore"
+      - "frontend/.dockerignore"
+      - "docker-compose.production.yml"
+      - ".env.production.example"
+      - ".github/workflows/production-docker-build.yml"
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare CI environment file
+        run: cp .env.production.example .env.production
+      - name: Validate production Compose configuration
+        run: docker compose --env-file .env.production.example -f docker-compose.production.yml config --quiet
+      - name: Build Django production image
+        run: docker build -f backend/Dockerfile -t fbr-smart-erp-backend:ci ./backend
+      - name: Build React and Caddy production image
+        run: docker build -f frontend/Dockerfile --build-arg VITE_API_BASE_URL=/api/v1 -t fbr-smart-erp-web:ci ./frontend
