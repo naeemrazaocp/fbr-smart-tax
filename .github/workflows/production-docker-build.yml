@@ -6,6 +6,8 @@ on:
     paths:
       - "backend/**"
       - "frontend/**"
+      - "backend/.dockerignore"
+      - "frontend/.dockerignore"
       - "docker-compose.production.yml"
       - ".env.production.example"
       - ".github/workflows/production-docker-build.yml"
